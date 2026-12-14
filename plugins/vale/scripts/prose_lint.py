@@ -32,6 +32,17 @@ empty_result = vale_runner.empty_result
 run_check = vale_runner.run_check
 
 EVENTS = {'PreToolUse', 'PostToolUse', 'Stop'}
+TOO_MANY_FILES = 'More than 20,000 prose files; narrow the workspace or exclude generated files.'
+OVERSIZED_NOTICE = ('Vale: this workspace has more than 20,000 eligible prose files, so automatic checks '
+                    'cover only files changed through Edit, Write, or apply_patch for the rest of this session. '
+                    'Add exclude patterns to .vale-plugin.toml to restore full change detection.')
+
+
+class WorkspaceTooLarge(RuntimeError):
+    """The workspace exceeds the snapshot limit, so whole-workspace change detection is unavailable."""
+
+    def __init__(self):
+        super().__init__(TOO_MANY_FILES)
 
 
 def git(cwd, *args, deadline=None):
@@ -72,7 +83,7 @@ def snapshot(root, *, deadline=None, policy=None):
                 if policy.supports(name) and policy.selected(name):
                     names.append(name)
             if len(names) > MAX_FILES:
-                raise RuntimeError('More than 20,000 prose files; narrow the workspace or exclude generated files.')
+                raise WorkspaceTooLarge()
     result = {}
     for name in names:
         deadline.check()
@@ -84,8 +95,28 @@ def snapshot(root, *, deadline=None, policy=None):
             continue
         result[name] = [stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino]
         if len(result) > MAX_FILES:
-            raise RuntimeError('More than 20,000 prose files; narrow the workspace or exclude generated files.')
+            raise WorkspaceTooLarge()
     return result
+
+
+def relative_to_root(path, root):
+    """Return path relative to the resolved root, also through an alias of the root itself.
+
+    Tools can report a file under a symlinked prefix of the workspace, such as macOS
+    /tmp for /private/tmp. Only an ancestor that resolves to the root is mapped, so
+    symlinks inside the workspace still reach eligible() unresolved.
+    """
+    try:
+        return path.relative_to(root)
+    except ValueError:
+        pass
+    for ancestor in path.parents:
+        try:
+            if ancestor.resolve() == root:
+                return path.relative_to(ancestor)
+        except OSError:
+            continue
+    raise ValueError(f'{path} is outside {root}')
 
 
 def direct_paths(payload, root, cwd, policy=None):
@@ -106,7 +137,7 @@ def direct_paths(payload, root, cwd, policy=None):
         path = Path(name) if Path(name).is_absolute() else cwd / name
         # Preserve symlink components until eligible() checks them.
         try:
-            relative = str(path.absolute().relative_to(root))
+            relative = str(relative_to_root(path.absolute(), root))
         except ValueError:
             continue
         if eligible(root, relative, policy):
@@ -150,6 +181,8 @@ def validate_state(data):
     all_names = [*(files or {}), *data['touched'], *data.get('pending', [])]
     if any(Path(name).is_absolute() or '..' in Path(name).parts for name in all_names):
         raise RuntimeError('Invalid path in Vale session state.')
+    if type(data.get('oversized', False)) is not bool:
+        raise RuntimeError('Invalid Vale workspace-size flag in session state.')
     data['schema_version'] = 1
     data.setdefault('pending', [])
     return data
@@ -234,6 +267,34 @@ def feedback(event, result, active=False, *, root=None, session=None):
     return {'systemMessage': text}
 
 
+def oversized_hook(event, payload, data, root, cwd, policy, *, deadline, active, session, notice):
+    """Check only files named by editing tools when the workspace is too large to snapshot.
+
+    Shell commands and other tools can still change files unseen; the notice says so once.
+    """
+    changed = direct_paths(payload, root, cwd, policy) if event == 'PostToolUse' else set()
+
+    def present(names):
+        return {name for name in names if (root / name).is_file()}
+
+    touched = present(set(data['touched']) | changed)
+    pending = present(set(data['pending']) | changed)
+    selected = touched if event == 'Stop' else pending
+    data['touched'] = sorted(touched)
+    data['pending'] = sorted(pending | selected)
+    if event == 'PreToolUse' or not selected:
+        return {'systemMessage': OVERSIZED_NOTICE} if notice else {}
+    # No initial snapshot exists, so new-findings comparison falls back to full-file feedback.
+    result = run_check(root, sorted(selected), deadline=deadline, **({"policy": policy} if policy is not None else {}))
+    data['pending'] = sorted((pending | selected) - set(result.submitted_files))
+    if result.status in {'findings', 'incomplete'}:
+        response = feedback(event, result, active, root=root, session=session)
+        if notice:
+            response['systemMessage'] = OVERSIZED_NOTICE
+        return response
+    return {'systemMessage': OVERSIZED_NOTICE} if notice else {}
+
+
 def run_hook(payload, *, deadline=None, scope=None, cli_overrides=None):
     deadline = deadline or Deadline(50)
     if not isinstance(payload, dict):
@@ -256,7 +317,19 @@ def run_hook(payload, *, deadline=None, scope=None, cli_overrides=None):
         with locked_state(root, session, deadline=deadline) as data:
             if event == 'PreToolUse' and data['files'] is not None:
                 return {}
-            current = snapshot(root, deadline=deadline, policy=policy)
+            notice = False
+            if data.get('oversized') is not True:
+                try:
+                    current = snapshot(root, deadline=deadline, policy=policy)
+                except WorkspaceTooLarge:
+                    # Remember the result: rescanning on every event would fail the same way
+                    # and spend each hook's time budget on a walk that cannot finish.
+                    data['oversized'] = True
+                    data['files'] = {}
+                    notice = True
+            if data.get('oversized') is True:
+                return oversized_hook(event, payload, data, root, Path(cwd_value).resolve(), policy,
+                                      deadline=deadline, active=active, session=session, notice=notice)
             changed = ({name for name, signature in current.items() if data['files'].get(name) != signature}
                        if data['files'] is not None else set())
             if event == 'PreToolUse':

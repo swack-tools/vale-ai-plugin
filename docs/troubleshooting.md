@@ -28,6 +28,15 @@ missing dependency or correct the configuration, then retry the check.
 If project rules are missing, run `vale sync` yourself from the project root.
 The bundled default rules need no synchronization.
 
+## The hook says the workspace has more than 20,000 prose files
+
+The session's Git root holds more eligible files than change detection can
+snapshot. Large documentation trees, vendored sources, and generated files are
+the usual cause. The hooks keep checking files changed by `Edit`, `Write`, and
+`apply_patch`, but miss changes from shell commands. To restore full change
+detection, add `exclude` patterns to `.vale-plugin.toml` and start a new
+session. See [Project selection policy](configuration.html#project-selection-policy).
+
 ## Feedback appears twice
 
 Both clients run matching hooks from all active sources. Remove duplicate Vale
