@@ -87,8 +87,14 @@ apply a code formatter or rewrite executable statements.
 - The checker excludes symlinked files and directories.
 - Default exclusions include `.git`, `.codex`, `.claude`, `.agents`, `.vale`, `.venv`, `node_modules`,
   `target`, `dist`, `build`, `vendor`, and `__pycache__`.
-- Each eligible file must be at most 1 MiB. A workspace can contain at most
-  20,000 eligible files. Exceeding a limit reports an incomplete check.
+- Each eligible file must be at most 1 MiB. Exceeding the limit reports an
+  incomplete check.
+- Change detection snapshots at most 20,000 eligible files. In a larger
+  workspace, the hooks show a notice once per session, then check only the
+  files that `Edit`, `Write`, or `apply_patch` changes. They miss changes from
+  shell commands and comparison falls back to full-file feedback. An explicit
+  `--all` check reports an incomplete check. To restore full coverage, add
+  `exclude` patterns to `.vale-plugin.toml`.
 - Vale receives batches of at most 50 files, with a 20-second timeout per batch.
   The plugin limits each hook to 60 seconds.
 - The hook performs no network requests and never runs `vale sync` automatically.
