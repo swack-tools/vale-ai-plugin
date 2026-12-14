@@ -99,6 +99,26 @@ def snapshot(root, *, deadline=None, policy=None):
     return result
 
 
+def relative_to_root(path, root):
+    """Return path relative to the resolved root, also through an alias of the root itself.
+
+    Tools can report a file under a symlinked prefix of the workspace, such as macOS
+    /tmp for /private/tmp. Only an ancestor that resolves to the root is mapped, so
+    symlinks inside the workspace still reach eligible() unresolved.
+    """
+    try:
+        return path.relative_to(root)
+    except ValueError:
+        pass
+    for ancestor in path.parents:
+        try:
+            if ancestor.resolve() == root:
+                return path.relative_to(ancestor)
+        except OSError:
+            continue
+    raise ValueError(f'{path} is outside {root}')
+
+
 def direct_paths(payload, root, cwd, policy=None):
     if payload.get('tool_name') not in {'apply_patch', 'Edit', 'Write'}:
         return set()
@@ -117,7 +137,7 @@ def direct_paths(payload, root, cwd, policy=None):
         path = Path(name) if Path(name).is_absolute() else cwd / name
         # Preserve symlink components until eligible() checks them.
         try:
-            relative = str(path.absolute().relative_to(root))
+            relative = str(relative_to_root(path.absolute(), root))
         except ValueError:
             continue
         if eligible(root, relative, policy):

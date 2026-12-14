@@ -88,6 +88,25 @@ class OversizedWorkspaceTests(unittest.TestCase):
         self.assertEqual(post['systemMessage'], hook.OVERSIZED_NOTICE)
         self.assertIn('draft.md', post['hookSpecificOutput']['additionalContext'])
 
+    @unittest.skipUnless(shutil.which('vale'), 'Integration tests require Vale')
+    def test_edit_reported_through_an_alias_of_the_root_is_checked(self):
+        alias = Path(self.tmp.name + '-alias')
+        alias.symlink_to(self.root)
+        self.addCleanup(alias.unlink)
+        self.payload['cwd'] = str(alias)
+        self.event('PreToolUse')
+        (self.root / 'draft.md').write_text(BAD)
+        post = self.event('PostToolUse', tool_name='Write', tool_input={'file_path': str(alias / 'draft.md')})
+        self.assertIn('draft.md', post['hookSpecificOutput']['additionalContext'])
+
+    def test_symlinked_directory_inside_the_root_stays_excluded(self):
+        (self.root / 'real').mkdir()
+        (self.root / 'real/doc.md').write_text(BAD)
+        (self.root / 'linked').symlink_to(self.root / 'real')
+        selected = hook.direct_paths(dict(tool_name='Write', tool_input={'file_path': str(self.root / 'linked/doc.md')}),
+                                     self.root, self.root)
+        self.assertEqual(selected, set())
+
     def test_invalid_oversized_flag_is_rejected(self):
         self.event('PreToolUse')
         data = json.loads(self.state.read_text())
