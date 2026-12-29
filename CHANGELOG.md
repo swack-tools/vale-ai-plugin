@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Version 0.8.0
 
 - Hooks give advice by default and report new warnings and errors on edited
   lines once. They show up to five findings and a count. Read-only calls
