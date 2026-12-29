@@ -1,5 +1,4 @@
 """Hook-only policy and real-engine regressions. No test downloads assets."""
-import json
 import os
 from pathlib import Path
 import shutil
@@ -72,7 +71,8 @@ class QuietHooks(unittest.TestCase):
         for rule in ('Quotes', 'Colons', 'WordList', 'Headings'):
             self.assertNotIn('Google.' + rule, message)
         full = vale_runner.run_check(self.root, ['test.py'])
-        self.assertTrue({'Google.Quotes', 'Google.Colons', 'Google.WordList'} <= {f.rule for f in full.findings})
+        self.assertLessEqual({'Google.Quotes', 'Google.Colons', 'Google.WordList'},
+                             {f.rule for f in full.findings})
 
     def test_shell_comments(self):
         self.start()
@@ -241,6 +241,25 @@ class QuietHooks(unittest.TestCase):
         self.start()
         self.file.write_text(ERROR + '\n' + self.file.read_text())
         self.assertIn('README.md:1:', str(self.event()))
+
+    def test_large_duplicate_inserted_before_existing_occurrence(self):
+        lines = [f'Line {i}.' for i in range(1001)] + [ERROR.strip()]
+        original = hook.hook_filter.line_keys('\n'.join(lines))
+        after = [ERROR.strip(), *lines]
+        self.assertEqual(hook.hook_filter.changed_lines(original, after), {1})
+        # When edits at both ends exceed the alignment budget, avoid guessing.
+        after = ['New start.', *after, 'New end.']
+        self.assertEqual(hook.hook_filter.changed_lines(original, after), {1, len(after)})
+
+    def test_stop_retries_after_metadata_only_change(self):
+        self.start()
+        self.file.write_text(ERROR)
+        with patch.object(vale_runner.shutil, 'which', return_value=None):
+            self.assertIn('could not complete', str(self.event()))
+        mtime = self.file.stat().st_mtime + 2
+        os.utime(self.file, (mtime, mtime))
+        self.assertIn('Google.Latin', str(self.event('Stop')))
+        self.assertEqual(self.event('Stop'), {})
 
     def test_unavailable_line_baseline_is_visible(self):
         with patch.object(hook.hook_filter, 'capture', return_value={'README.md': None}):

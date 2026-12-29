@@ -55,12 +55,25 @@ def changed_lines(original, lines):
     if not before:
         return range(1, len(lines) + 1)
     after = [key(line) for line in lines]
+    # Strip unchanged edges in linear time before budgeting the alignment.
+    limit = min(len(before), len(after))
+    start = 0
+    while start < limit and before[start] == after[start]:
+        start += 1
+    end = 0
+    while end < limit - start and before[-1 - end] == after[-1 - end]:
+        end += 1
+    before = before[start:len(before) - end]
+    after = after[start:len(after) - end]
+    if max(len(before), len(after)) > 5000 or len(before) * len(after) > 1_000_000:
+        # Don't guess which occurrence is new when the middle is too large.
+        existing = set(before)
+        return {i for i, token in enumerate(after, start + 1) if token not in existing}
     moved = Counter(before)
     aligned = set()
-    if max(len(before), len(after)) <= 5000 and len(before) * len(after) <= 1_000_000:
-        for block in SequenceMatcher(None, before, after, autojunk=False).get_matching_blocks():
-            aligned.update(range(block.b, block.b + block.size))
-            moved.subtract(before[block.a:block.a + block.size])
+    for block in SequenceMatcher(None, before, after, autojunk=False).get_matching_blocks():
+        aligned.update(range(block.b, block.b + block.size))
+        moved.subtract(before[block.a:block.a + block.size])
     changed = set()
     for index, token in enumerate(after):
         if index in aligned:
@@ -68,7 +81,7 @@ def changed_lines(original, lines):
         if moved[token]:
             moved[token] -= 1
         else:
-            changed.add(index + 1)
+            changed.add(start + index + 1)
     return changed
 
 

@@ -54,7 +54,7 @@ class VocabularyTests(unittest.TestCase):
         sample = 'Use CLI. Use kill. Use this, e.g. to test.\n'
         before = {f['rule'] for f in self.check(sample)['findings']}
         rules = {'Google.WordList', 'Google.WordListCase'}
-        self.assertTrue(rules <= before)
+        self.assertLessEqual(rules, before)
         (self.vocab / 'accept.txt').write_text('CLI\nkill\n')
         after = {f['rule'] for f in self.check(sample)['findings']}
         self.assertFalse(rules & after)

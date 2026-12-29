@@ -155,6 +155,10 @@ directory. Restarting establishes a new baseline.
 Default hooks read eligible files once to store up to 8 MiB of line hashes.
 A missing line baseline prevents automatic feedback on that file. Use a
 manual audit for full coverage. New files start with an empty baseline.
+Hooks first set aside unchanged lines at the start and end of a file.
+If the remaining sections are too large to align, hooks report only lines
+whose text is absent from the original section. An explicit check also
+covers ambiguous duplicates.
 
 The optional `new-findings` comparison also copies initial eligible documents,
 up to 1 MiB per file and 16 MiB per session. If comparison fails, hooks

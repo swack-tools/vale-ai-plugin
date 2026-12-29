@@ -270,8 +270,8 @@ def check_changes(root, data, current, event, payload, policy, deadline):
     directory = None
     if policy.scope == 'new-findings':
         directory = baseline.session_directory(state_directory(root, deadline=deadline), payload['session_id'])
-    if policy.scope == 'changed-files':
-        for name in selected - changed:
+    if stop and policy.scope == 'changed-files':
+        for name in selected - documents.keys():
             try:
                 deadline.check()
                 text = baseline.safe_bytes(root / name).decode()
@@ -280,7 +280,7 @@ def check_changes(root, data, current, event, payload, policy, deadline):
                     retained += size
                     documents[name] = text
             except (ValueError, OSError):
-                pass
+                pass  # The runner reports files that cannot be read again at Stop.
     result = scoped_check(root, sorted(selected), deadline=deadline, scope=policy.scope,
                           directory=directory, policy=policy, documents=documents, automatic=True)
     data['pending'] = sorted((set(data['pending']) | selected) - set(result.submitted_files)
