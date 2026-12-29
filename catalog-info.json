@@ -377,6 +377,6 @@
     "format": "markdown",
     "mode": "section",
     "required": true,
-    "heading_path": ["Changelog", "Unreleased"]
+    "heading_path": ["Changelog", "Version 0.8.0"]
   }
 }
