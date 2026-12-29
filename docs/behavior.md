@@ -2,40 +2,21 @@
 
 ## Hook lifecycle
 
-| Event | Action | Output |
-| --- | --- | --- |
-| `PreToolUse` | Initialize a session baseline if one doesn't exist | Empty JSON on success |
-| `PostToolUse` | Compare file state and check changed files | Findings as additional model context |
-| `Stop` | Check files touched during the session | Request a correction pass if findings remain |
-
-Both clients load the same hook definitions and run the same checker.
-All tool names match. Codex normalizes shell calls to `Bash`, and tools called
-through code mode can also trigger hooks. A background shell command may deliver
-its post-tool event when a later poll observes completion.
-
-The post-tool response preserves the original tool output. In particular, a
-style finding doesn't hide a shell command's exit status or make a completed
-code-mode tool call reject its promise.
-
-Vale returns JSON on standard output. Findings use `hookSpecificOutput` for
-post-tool context and `decision: block` for a Stop continuation. If the client sets
-`stop_hook_active`, Vale reports remaining findings without requesting another
-continuation. This bounds automatic correction to one Stop retry. It isn't an
-unconditional completion gate.
+Hooks give advice by default. A successful event with no feedback returns
+empty JSON. Hooks leave files and tool results unchanged.
 
 ### Concrete hook examples
 
-These examples describe the registered actions. They aren't recorded test runs.
-
-| Event | Trigger | Expected outcome |
+| Event | Example | Result |
 | --- | --- | --- |
-| `PreToolUse` | The agent makes its first tool call after a new session starts. | Vale records the workspace file-state baseline and returns empty JSON on success. It doesn't lint unchanged files at this step. |
-| `PostToolUse` | After the baseline exists, a tool changes `docs/setup.md`. Vale observes the changed file state, and the new content has a configured finding. | Vale checks the changed eligible file and adds findings to model context. The original tool result and exit status remain intact. |
-| `Stop` | The agent is ready to finish while `docs/setup.md` still has findings from the session. | Vale checks touched files and can request one correction pass. On the retry, it reports remaining findings without requesting another continuation. |
+| `PreToolUse` | A shell tool starts. | Record the initial workspace state once. Skip known read-only tools. |
+| `PostToolUse` | A patch changes `docs/setup.md`. | Send new findings on edited lines to the agent. A read or an unchanged write gives no feedback. |
+| `Stop` | The client missed an edit or a check timed out. | Check outstanding changes. In `blocking` mode, recheck new errors and request at most one correction pass per turn if they remain. |
 
-The checker reports findings and doesn't edit files. A read-only tool call
-doesn't lint unchanged prose unless a previous incomplete check left files
-pending. See [file selection](#file-selection) for baseline and retry details.
+Hooks track occurrences by rule, severity, message, and matched text.
+Moving a finding to another line doesn't repeat it. Fix real problems in text
+you wrote. Leave false positives, unrelated text, and identifiers alone.
+Use an explicit `--check FILE --scope changed-files` for a full audit.
 
 ## File selection
 
@@ -50,15 +31,10 @@ state updates so overlapping tool calls don't reset the baseline. Findings
 apply to changes observed in the workspace. Vale doesn't claim which concurrent
 process caused an edit.
 
-A read-only tool doesn't check unchanged prose unless an earlier check failed
-and left files pending. Files already
-changed before the first tool call form part of the baseline. The Stop check
-covers files changed since that baseline, including changes missed by a post-tool
-event. Deletions don't need linting.
-
-Direct `Edit`, `Write`, and `apply_patch` payloads provide a fallback when a
-post-tool event arrives without a baseline. Arbitrary shell edits require a
-baseline. Restart the session after installation.
+Files already present at the first snapshot form the session baseline.
+A first event without a baseline records current state silently. Restart
+the session after installation. Stop can detect missed edits after that
+snapshot. Deletions need no check.
 
 ## Supported files
 
@@ -74,6 +50,16 @@ responsible for their own patterns and format mappings. See the
 
 AsciiDoc requires `asciidoctor`, and reStructuredText requires `rst2html`.
 Refer to [installation requirements](installation.html) for setup.
+
+Install [source grammars](installation.html#source-grammars) before checking comments.
+For bundled hooks, `Google.Quotes` and `Google.Colons` can misread quoted
+examples and field labels in comments. `Google.Headings` and `Google.WordList`
+can flag section labels and technical terms in docstrings. Hooks omit those
+four rules in source files and keep prose errors such as `Google.Latin`.
+In documentation, hooks skip `Google.Headings` for single identifiers,
+commands, filenames, and pages under `tldr` or `tldr-pages`. Vale parses
+Markdown code spans and blocks. Hooks also filter matches inside URLs, paths,
+flags, environment variables, and `{{placeholders}}`.
 
 Vale controls syntax parsing. Comment and docstring coverage varies by language.
 Check a representative file when adding a language to your workflow. Vale doesn't
@@ -102,8 +88,8 @@ A failed command can still edit files.
 
 Git workspaces store snapshots in their own Git directory under `vale-state`.
 Linked worktrees have separate state. Non-Git workspaces use `.codex/vale-state`.
-Default snapshots contain relative file paths and stat metadata, not file
-contents or shell commands. Opt-in comparison also stores initial source text
+Default snapshots contain relative file paths and stat metadata, line hashes,
+and hashes of reported findings. They omit document text and shell commands. Opt-in comparison also stores initial source text
 in separate baseline directories. The checker hashes session IDs for filenames. Locks and snapshots use
 private file permissions.
 
@@ -120,16 +106,13 @@ when reviewing prose beyond the automated rules.
 
 ## Reports and incomplete checks
 
-Configuration and parser failures produce an incomplete-check diagnostic.
-They don't ask the agent to rewrite prose. At Stop, a diagnostic can request
-one continuation to resolve or report the problem. The active retry never
-blocks again. The final warning uses `systemMessage`. Clients control whether
-that warning is visible to the user, the model, or both. In the tested headless
-clients, neither model receives it. Claude exposes it in stdout, while Codex
-JSON stdout omits it. Use an explicit file check or full audit for a final
-report. See the [observed delivery table](development.html#feedback-delivery).
+A missing executable, broken configuration, or timeout makes a check
+incomplete. Warnings such as `W101` preserve findings from other files.
+Hooks collapse duplicate diagnostics. Setup issues and warnings never
+request a correction pass. A client decides how to display advisory Stop
+messages. See [feedback delivery](development.html#feedback-delivery).
 
-Hook feedback contains complete findings and a count of shown and omitted
+Hook feedback contains up to five findings by default and a count of shown and omitted
 findings within a 16,000-character budget. When a report is too large, the hook
 saves its complete JSON beside the session state in `<session>.report.json`
 and includes the path. This private file has mode `0600` and replaces the
@@ -156,8 +139,8 @@ Report finalization has a separate
 Uninterruptible filesystem operations remain subject to operating-system
 behavior. Filesystem operations can exceed the work budget.
 
-Files whose checks didn't complete remain pending. A later post-tool or Stop
-event retries them even if their metadata hasn't changed. Deleted files leave
+Files whose checks didn't complete remain pending. Stop retries
+them even when their metadata stays the same. Deleted files leave
 the pending set. Findings from completed batches survive a later batch failure.
 
 State schema `1` preserves the session's touched files and pending checks.
@@ -169,20 +152,16 @@ directory. Restarting establishes a new baseline.
 
 ## Initial document baselines
 
-Automatic new-findings mode is opt-in. The default hooks store metadata only
-and report all findings in changed files. An opt-in hook copies eligible source
-text at the first `PreToolUse` event. Later events compare against those initial
-bytes, including after a process restart. They don't redefine the baseline
-after each bad edit. Stop continues to check all touched files in the session.
+Default hooks read eligible files once to store up to 8 MiB of line hashes.
+A missing line baseline prevents automatic feedback on that file. Use a
+manual audit for full coverage. New files start with an empty baseline.
 
-Capture adds one initial read of eligible files, up to 1 MiB per file and 16 MiB
-of source text per session. The manifest records omissions. An oversized,
-unreadable, or omitted baseline produces full-file feedback. A partial capture
-never becomes a new baseline after edits. Files created after a complete
-snapshot use an empty baseline. Starting the mode without a pre-tool snapshot
-also produces full-file feedback.
+The optional `new-findings` comparison also copies initial eligible documents,
+up to 1 MiB per file and 16 MiB per session. If comparison fails, hooks
+still filter by edited line. Manual comparisons retain full-file feedback
+on fallback.
 
-The state directory contains `<session-hash>.baseline/`, with a separate
+The state directory contains `<session-hash>.baseline/`. It contains a separate
 manifest and hashed filenames for captured documents. Directories use mode
 `0700`, and files use `0600`. The reader refuses symbolic links and verifies
 stored document hashes. These files contain source text, which can include
@@ -196,6 +175,9 @@ a new session establishes a new initial baseline. An update or a policy change
 can invalidate an old baseline without deleting it.
 
 ## Comparison limits
+
+The following limits apply to the optional comparison step. Automatic
+feedback always applies the edited-line filter afterward.
 
 Both sides use complete-document linting. The matcher aligns unchanged lines
 and complete paragraphs, then matches rule, location, severity, message, and
@@ -242,14 +224,15 @@ document, within the shared work budget.
 
 ## Policy changes during a session
 
-Hooks reload `.vale-plugin.toml` on each event. Invalid policy produces an
-incomplete-check diagnostic, including during an initialized pre-tool event.
+Hooks reload settings before checking for edits. If settings are invalid,
+Stop reports each distinct configuration problem once per session. It lets
+the turn finish.
 An include list can opt into generated directories, but it can't override
 Git internals, agent configuration trees, containment, or symlink protection.
 See [selection rules](configuration.html#project-selection-policy).
 
 Changing policy doesn't reconstruct a session's original source text. Wrapper
 policy changes invalidate comparison against the initial policy. Start a new
-session after changing scope or coverage. Project `.vale.ini` files and their
-vocabularies keep full-file feedback because their dependencies remain
-unverified for comparison.
+session after changing scope or coverage. Manual comparisons keep all findings for projects
+with a `.vale.ini` because the plugin can't verify every dependency. Automatic
+feedback still covers only edited lines.

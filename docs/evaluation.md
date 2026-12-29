@@ -97,8 +97,8 @@ Before running a full suite, use its first case as a canary. Run one baseline an
 one skill trial with the exact settings planned for the suite. Confirm that both
 calls return output and that the client loaded the target skill for the treatment
 arm. Keep successful canary outputs as the first pair. If a call fails because
-authorization, usage limits, or skill loading is unavailable, stop the suite and
-record it as unrun. Don't count a failed call as a trial.
+authorization, usage limits, or skill loading is unavailable, stop the suite.
+Record it as unrun. Don't count a failed call as a trial.
 
 ### Use a shared Codex authentication profile
 

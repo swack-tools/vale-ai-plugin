@@ -7,7 +7,7 @@ usage and limits so the feature's value stays testable.
 | Feature | When it helps | Verification and limits |
 | --- | --- | --- |
 | [Automatic lifecycle hooks](behavior.html#hook-lifecycle) | Catch local prose edits from editors, shell commands, and other tools | Shared event tests and real-client fixtures verify feedback. Remote-only edits remain outside coverage. |
-| [One Stop correction pass](behavior.html#hook-lifecycle) | Request a correction before an agent finishes | Tests verify one correction pass and the documented delivery channels. Final warning visibility varies by client. It isn't an unconditional completion gate. |
+| [Advisory Stop](behavior.html#hook-lifecycle) | Check outstanding edits | Opt into one correction pass per turn for new errors. |
 | [Full-file checks](usage.html#run-without-an-agent) | Review named files without an agent | Real Vale tests preserve paths, rule details, and operational failures. This remains the default. |
 | [Draft checks](usage.html#check-an-unsaved-draft) | Check unsaved prose without creating a document | Shared engine, bounded UTF-8 input, virtual locations, and preserved code examples. Project path patterns need deliberate selection. |
 | [Workspace audit](usage.html#choose-the-audit-scope) | Discover existing prose debt across eligible files | `--all` uses the documented exclusions and ignores session baselines. |
@@ -21,7 +21,7 @@ usage and limits so the feature's value stays testable.
 | [Project policy and offline rules](configuration.html) | Apply an organization's vocabulary and deliberate exceptions | Project configuration takes precedence. Bundled Google rules need no account or synchronization. Unknown rule coverage stays explicit. |
 | [Explicit file selection](configuration.html#project-selection-policy) | Share scope and coverage across clients | Command options replace project values. Doctor shows origins, and tests preserve hard exclusions. |
 | [Reviewed vocabulary](configuration.html#reviewed-vocabulary) | Enforce project terminology without broad rule suppression | Real Vale tests preserve Google findings while checking accepted casing and rejected terms. No automatic learning occurs. |
-| [OpenAPI Views](configuration.html#select-openapi-descriptions) | Check API descriptions without checking identifiers | The Vale 3.23 YAML fixture preserves original source locations and ignores the same sentence in an identifier. |
+| [OpenAPI Views](configuration.html#select-openapi-descriptions) | Check API descriptions without checking identifiers | The Vale 3.33.2 YAML fixture preserves original source locations and ignores the same sentence in an identifier. |
 | [Markup and source-comment checks](behavior.html#supported-files) | Review prose beside code and across documentation formats | Real parser fixtures cover representative formats and filename case. Parser dependencies and language coverage remain explicit. |
 | [Structured results and reports](usage.html#machine-readable-results) | Integrate findings into scripts and inspect large hook results | Schema tests preserve raw findings, diagnostics, actionable indexes, and complete report entries. Reports can contain matched text. |
 | [Installation diagnostics](usage.html#diagnose-an-installation) | Separate missing tools or configuration failures from style issues | `--doctor` inspects local readiness without installing or downloading anything. Client activation still needs a client check. |

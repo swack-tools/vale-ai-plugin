@@ -30,13 +30,13 @@ class Deadline:
             raise DeadlineExceeded('Vale work deadline exceeded; unfinished files need another check.')
 
 
-def run_process(args, *, cwd=None, input=None, deadline=None, timeout=20, max_output=8 * 1024 * 1024, text=True):
+def run_process(args, *, cwd=None, input=None, deadline=None, timeout=20, max_output=8 * 1024 * 1024, text=True, env=None):
     """Drain bounded pipes, and kill the whole parser process group on failure."""
     deadline = deadline or Deadline(timeout)
     deadline.check()
     end = time.monotonic() + min(timeout, deadline.remaining())
     content = input.encode('utf-8') if isinstance(input, str) else (input or b'')
-    proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    proc = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, start_new_session=True)
     selector = selectors.DefaultSelector()
     outputs = {'stdout': bytearray(), 'stderr': bytearray()}

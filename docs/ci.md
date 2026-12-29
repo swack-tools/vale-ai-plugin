@@ -44,7 +44,7 @@ a successful invocation doesn't prove that every filename pattern matched.
 See [configuration](configuration.html) and the
 [path-pattern guidance](usage.html#check-an-unsaved-draft).
 
-This repository installs verified Vale 3.23.0 and uses the bundled Google rules.
+This repository installs verified Vale 3.33.2 and uses the bundled Google rules.
 Its existing source and generated-page style gates remain in place. Those gates
 require zero Google findings, including suggestions. The annotation job adds
 locations and structured results.

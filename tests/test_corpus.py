@@ -5,9 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'plugins/vale/scripts'))
+import grammars
+
 FIXTURES = ROOT / 'tests/fixtures/prose'
 CATEGORIES = {'installation', 'troubleshooting', 'runbooks', 'api-reference', 'source-comments', 'correct-prose'}
 
@@ -51,7 +55,8 @@ class CorpusTests(unittest.TestCase):
         path = (FIXTURES / case['input']).resolve()
         run = subprocess.run(['vale', '--no-global', '--config', str(ROOT / 'plugins/vale/.vale.ini'),
                               '--minAlertLevel=suggestion', '--output=JSON', '--', str(path)],
-                             capture_output=True, text=True, timeout=20)
+                             capture_output=True, text=True, timeout=20,
+                             env=dict(os.environ, VALE_GRAMMARS_PATH=str(grammars.directory())))
         self.assertIn(run.returncode, (0, 1), run.stderr + run.stdout)
         self.assertFalse(run.stderr.strip(), run.stderr)
         data = json.loads(run.stdout)

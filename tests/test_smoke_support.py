@@ -95,10 +95,10 @@ class SmokeIsolationTests(unittest.TestCase):
         trace = [{'input': {'hook_event_name': 'PreToolUse'}, 'output': {}},
                  {'input': {'hook_event_name': 'PostToolUse'}, 'output': {'hookSpecificOutput': {'additionalContext': 'Google.Latin'}}},
                  {'input': {'hook_event_name': 'Stop'}, 'output': {'decision': 'block', 'reason': 'Google.Latin'}},
-                 {'input': {'hook_event_name': 'Stop', 'stop_hook_active': True}, 'output': {'systemMessage': 'Vale already requested a correction pass'}}]
+                 {'input': {'hook_event_name': 'Stop', 'stop_hook_active': True}, 'output': {}}]
         trace[3:3] = [{'input': {'hook_event_name': 'PreToolUse'}, 'output': {}},
                       {'input': {'hook_event_name': 'PostToolUse'}, 'output': {}}]
-        requests = [{}, {'text': 'Google.Latin'}, {'text': 'Google.Latin Stop: Google.Latin'}, {}]
+        requests = [{}, {'text': 'Google.Latin'}, {'text': 'Google.Latin New Vale errors remain'}, {}]
         for record in trace:
             record['exit_code'] = 0
         result = helper(trace, requests, True, '')
@@ -122,11 +122,11 @@ class SmokeIsolationTests(unittest.TestCase):
             {'input': {'hook_event_name': 'PostToolUse'}, 'output': {}, 'exit_code': 0},
             {'input': {'hook_event_name': 'Stop'}, 'output': {'decision': 'block'}, 'exit_code': 0},
             {'input': {'hook_event_name': 'Stop', 'stop_hook_active': True},
-             'output': {'systemMessage': marker}, 'exit_code': 0},
+             'output': {}, 'exit_code': 0},
         ]
         trace[3:3] = [{'input': {'hook_event_name': 'PreToolUse'}, 'output': {}, 'exit_code': 0},
                       {'input': {'hook_event_name': 'PostToolUse'}, 'output': {}, 'exit_code': 0}]
-        requests = [{}, {'text': 'Google.Latin'}, {'text': 'Google.Latin Google.Latin'}, {}]
+        requests = [{}, {'text': 'Google.Latin'}, {'text': 'Google.Latin New Vale errors remain'}, {}]
         for broken in (trace[:3] + trace[4:], trace[:4] + trace[5:],
                        trace[:3] + [trace[4], trace[3]] + trace[5:]):
             with self.subTest(events=[r['input']['hook_event_name'] for r in broken]), self.assertRaises(AssertionError):
@@ -138,9 +138,9 @@ class SmokeIsolationTests(unittest.TestCase):
                 assert_lifecycle(broken, requests, True, '')
         with self.subTest(channel='stdout'), self.assertRaises(AssertionError):
             assert_lifecycle(trace, requests, True, marker)
-        assert_lifecycle(trace, requests, True, marker, host='claude')
+        assert_lifecycle(trace, requests, True, '', host='claude')
         with self.subTest(channel='claude stdout'), self.assertRaises(AssertionError):
-            assert_lifecycle(trace, requests, True, '', host='claude')
+            assert_lifecycle(trace, requests, True, marker, host='claude')
         missing = deepcopy(trace)
         del missing[0]['exit_code']
         with self.subTest(exit_code='missing'), self.assertRaises(AssertionError):

@@ -2,11 +2,11 @@
 
 ## Requirements
 
-Install Python 3.11+, Vale 3.23+, and Claude Code or Codex with plugin and
+Install Python 3.11+, Vale 3.27+, and Claude Code or Codex with plugin and
 lifecycle hook support. The runtime supports macOS, Linux, and Windows Subsystem for Linux. Native
 Windows isn't supported because state locking uses `fcntl`.
 
-Tested with Codex 0.158.0, Claude Code 2.1.277, and Vale 3.23.0. Hooks run on the
+Tested with Codex 0.180.0, Claude Code 2.1.358, and Vale 3.33.2. Hooks run on the
 machine that holds the workspace. Install Python and Vale there.
 
 ```sh
@@ -16,9 +16,42 @@ python3 --version
 vale --version
 ```
 
+### Source grammars
+
+[Vale 3.27](https://github.com/vale-cli/vale/releases/tag/v3.27.0) introduced
+`Grammars`. Use Vale 3.33.2 to match the tests. From the repository root, run
+the setup script once. For an installed package, replace `plugins/vale` with
+the absolute path to the package that contains `scripts/prose_lint.py`.
+
+```sh
+python3 plugins/vale/scripts/setup_grammars.py
+```
+
+To install a subset, append names such as `python rust`. The full set includes
+`bash`, `c`, `cpp`, `css`, `go`, `java`, `javascript`, `python`, `rust`, `tsx`,
+and `typescript`. Vale uses the Bash grammar for hash comments in Perl.
+The package maps shell scripts to the same parser.
+
+Setup runs `vale sync` in an isolated directory. It installs modules in
+`$XDG_DATA_HOME/vale-plugin/grammars` or `~/.local/share/vale-plugin/grammars`
+by default. Plugin updates leave them in place. Hooks never run setup.
+If a grammar is missing, the checker skips affected source files and checks
+other files. Hooks show one setup hint per session.
+
+For offline use, point `VALE_GRAMMARS_PATH` at a directory of trusted modules
+such as `python.wasm` in the agent environment. No setup command is necessary
+for existing modules. To install from a local mirror, put Vale archives such as
+`grammar-python.zip` there and run the following commands. Keep the same
+`VALE_GRAMMARS_PATH` when starting the agent.
+
+```sh
+export VALE_GRAMMARS_PATH="$HOME/.local/share/vale-plugin/grammars"
+VALE_GRAMMARS_URL=/mnt/vale-mirror python3 plugins/vale/scripts/setup_grammars.py python
+```
+
 ### Optional markup parsers
 
-Markdown and source comments use Vale's built-in parsers. Install these tools
+Markdown needs no extra parser. Install these tools
 only if your project uses the corresponding markup format:
 
 | Format | Package | Required command |
@@ -218,11 +251,11 @@ marker. It also forwards the option through portable project launchers.
 Restart the client and trust the updated hooks. A fresh session captures the
 initial documents before editing. Read the [source-text retention and limits](behavior.html#initial-document-baselines)
 before enabling this mode. It's most useful with the bundled Google policy.
-Custom project policies keep full-file feedback.
+With custom project rules, hooks still filter by edited line.
 
 Repeat an explicit `--feedback-scope` when updating to retain that override.
 Omitting it restores project policy, or `changed-files` when no project scope
-exists. Use `--feedback-scope changed-files` to force full-file feedback even
+exists. Use `--feedback-scope changed-files` to turn off comparison even
 when the project selects comparison. Changing scope during an active
 session doesn't reconstruct its original source text. Start a new session.
 

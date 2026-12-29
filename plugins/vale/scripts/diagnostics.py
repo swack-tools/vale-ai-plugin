@@ -6,7 +6,8 @@ import shutil
 import subprocess
 
 from deadline import Deadline, DeadlineExceeded, run_process
-from vale_runner import empty_result
+import grammars
+from vale_runner import PACKAGE, empty_result
 from policy import EXTENSIONS, load_policy
 
 
@@ -51,6 +52,9 @@ def inspect_environment(root, *, cli_overrides=None, deadline=None):
             found = shutil.which(parser) if parser else None
             report['formats'][extension] = dict(status='missing_parser' if parser and not found else 'available',
                                                     parser=parser, executable=found)
+            language = grammars.GRAMMARS.get(format_name)
+            if language and selected.coverage.source == 'bundled' and not grammars.installed(language, PACKAGE):
+                report['formats'][extension].update(status='missing_grammar', grammar=language)
         for extension, view in policy.views.items():
             deadline.check()
             report['formats'][extension] = dict(status='configured_view', parser=None, executable=None, view=view)
@@ -61,14 +65,14 @@ def inspect_environment(root, *, cli_overrides=None, deadline=None):
     try:
         deadline.check()
         if not vale:
-            raise RuntimeError('Vale is missing from PATH. Install Vale 3.23 or later.')
+            raise RuntimeError('Vale is missing from PATH. Install Vale 3.27 or later.')
         version = run_process([vale, '--version'], deadline=deadline, timeout=5, max_output=1024 * 1024)
         match = re.fullmatch(r'vale version (\d+)\.(\d+)\.(\d+)(?:[-+][\w.-]+)?', version.stdout.strip())
         if version.returncode or not match:
             raise RuntimeError('The selected executable did not report a recognized Vale version.')
         report['executable']['version'] = '.'.join(match.groups())
-        if tuple(map(int, match.groups())) < (3, 23, 0):
-            raise RuntimeError('Vale 3.23 or later is required.')
+        if tuple(map(int, match.groups())) < (3, 27, 0):
+            raise RuntimeError('Vale 3.27 or later is required.')
         config = run_process([vale, '--no-global', '--config', report['config']['config_path'], 'ls-config'],
                              cwd=root, deadline=deadline, timeout=5, max_output=1024 * 1024)
         if config.returncode or config.stderr.strip():
@@ -93,8 +97,11 @@ def render_diagnostics(report):
              'Running client activation: unknown; inspect the client hook settings.',
              report['coverage']['note']]
     if 'policy' in report:
-        for key in ('schema_version', 'scope', 'include', 'exclude', 'profile'):
+        for key in ('schema_version', 'scope', 'include', 'exclude', 'profile', 'mode',
+                    'min_severity', 'max_findings', 'source_comments'):
             lines.append(f"Policy {key}: {report['policy'][key]} ({report['policy']['origins'][key]})")
+    if any(data['status'] == 'missing_grammar' for data in report['formats'].values()):
+        lines.append(grammars.HINT)
     for ext, data in report['formats'].items():
         if data['status'] == 'missing_parser':
             lines.append(f".{ext}: missing {data['parser']}; install the optional parser and expose it on PATH.")

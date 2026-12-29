@@ -100,23 +100,24 @@ class HookTests(unittest.TestCase):
         self.assertEqual(self.check_file('alias/../f.md').returncode, 2)
         self.assertEqual(self.check_file('docs/../f.md').returncode, 0)
 
-    def test_shell_edit_feedback_and_stop_correction(self):
+    def test_shell_edit_feedback_and_advisory_stop(self):
         self.assertEqual(self.event('PreToolUse'), {})
         self.file.write_text(BAD)
         post = self.event('PostToolUse')
         self.assertIn('Google.Latin', post['hookSpecificOutput']['additionalContext'])
         self.assertNotIn('decision', post)  # Preserve tool output, even on a failed shell call.
-        self.assertEqual(self.event('Stop')['decision'], 'block')
+        self.assertEqual(self.event('Stop'), {})
         self.file.write_text(GOOD)
         self.assertEqual(self.event('Stop', stop_hook_active=True), {})
 
-    def test_stop_loop_guard_reports_remaining_findings(self):
+    def test_stop_loop_guard_does_not_repeat_findings(self):
+        (self.root / '.vale-plugin.toml').write_text('mode = "blocking"')
         self.event('PreToolUse')
         self.file.write_text(BAD)
         self.assertEqual(self.event('Stop')['decision'], 'block')
         again = self.event('Stop', stop_hook_active=True)
         self.assertNotIn('decision', again)
-        self.assertIn('unresolved', again['systemMessage'])
+        self.assertEqual(again, {})
 
     def test_read_tool_does_not_lint_existing_bad_prose(self):
         self.file.write_text(BAD)
@@ -129,16 +130,16 @@ class HookTests(unittest.TestCase):
         self.file.write_text(BAD)
         self.assertIn('hookSpecificOutput', self.event('PostToolUse', name='mcp__files__edit'))
 
-    def test_patch_direct_fallback(self):
+    def test_patch_without_baseline_does_not_assume_an_edit(self):
         self.file.write_text(BAD)
         post = self.event('PostToolUse', name='apply_patch', inputs={'command': '*** Begin Patch\n*** Update File: docs with spaces.md\n*** End Patch'})
-        self.assertIn('Google.Latin', post['hookSpecificOutput']['additionalContext'])
+        self.assertEqual(post, {})
 
-    def test_claude_write_edit_fallback(self):
+    def test_claude_write_edit_without_baseline(self):
         self.file.write_text(BAD)
         for name in ('Write', 'Edit'):
             post = self.event('PostToolUse', name=name, inputs={'file_path': str(self.file)}, session_id=name)
-            self.assertIn('Google.Latin', post['hookSpecificOutput']['additionalContext'])
+            self.assertEqual(post, {})
 
     def test_agent_configuration_files_are_excluded(self):
         self.event('PreToolUse')
@@ -161,7 +162,7 @@ class HookTests(unittest.TestCase):
     def test_new_file_and_missing_post_event_caught_at_stop(self):
         self.event('PreToolUse')
         (self.root / 'new.md').write_text(BAD)
-        self.assertEqual(self.event('Stop')['decision'], 'block')
+        self.assertIn('Google.Latin', self.event('Stop')['systemMessage'])
 
     def test_read_after_edit_has_no_duplicate_feedback(self):
         self.event('PreToolUse')
@@ -169,7 +170,7 @@ class HookTests(unittest.TestCase):
         self.event('PostToolUse')
         self.event('PreToolUse')
         self.assertEqual(self.event('PostToolUse'), {})
-        self.assertEqual(self.event('Stop')['decision'], 'block')
+        self.assertEqual(self.event('Stop'), {})
 
     def test_concurrent_pre_events_do_not_reset_baseline(self):
         self.event('PreToolUse')
@@ -222,7 +223,7 @@ class HookTests(unittest.TestCase):
         self.event('PreToolUse')
         self.file.write_text('a' * (1024 * 1024 + 1))
         self.assertIn('exceeds', self.event('PostToolUse')['hookSpecificOutput']['additionalContext'])
-        self.assertEqual(self.event('Stop')['decision'], 'block')
+        self.assertEqual(self.event('Stop'), {})
 
     def test_missing_vale_reports_incomplete_check(self):
         self.event('PreToolUse')

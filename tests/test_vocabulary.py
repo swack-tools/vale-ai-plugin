@@ -50,6 +50,16 @@ class VocabularyTests(unittest.TestCase):
         casing = self.check('Use Oxidex.\n')
         self.assertIn('Vale.Terms', [f['rule'] for f in casing['findings']])
 
+    def test_native_accept_list_filters_google_substitutions(self):
+        sample = 'Use CLI. Use kill. Use this, e.g. to test.\n'
+        before = {f['rule'] for f in self.check(sample)['findings']}
+        rules = {'Google.WordList', 'Google.WordListCase'}
+        self.assertTrue(rules <= before)
+        (self.vocab / 'accept.txt').write_text('CLI\nkill\n')
+        after = {f['rule'] for f in self.check(sample)['findings']}
+        self.assertFalse(rules & after)
+        self.assertIn('Google.Latin', after)
+
     def test_spelling_disabled_does_not_claim_spellcheck(self):
         self.config.unlink()
         bundled = self.check('Use qzxxyyzz.\n')

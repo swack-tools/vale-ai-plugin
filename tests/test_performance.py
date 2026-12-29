@@ -25,7 +25,7 @@ class PerformanceTests(unittest.TestCase):
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
         self.file = self.root / 'guide.md'
         self.file.write_text('Use this file.\n')
-        self.payload = dict(hook_event_name='PreToolUse', session_id='perf', cwd=str(self.root), tool_name='Read')
+        self.payload = dict(hook_event_name='PreToolUse', session_id='perf', cwd=str(self.root), tool_name='Bash')
         self.directory = self.root / '.git/vale-state'
         self.state = self.directory / (hashlib.sha256(b'perf').hexdigest() + '.json')
 
@@ -87,8 +87,9 @@ class PerformanceTests(unittest.TestCase):
         with patch.object(hook, 'run_check', side_effect=fail):
             self.assertIn('hookSpecificOutput', self.event('PostToolUse'))
         self.assertEqual(json.loads(self.state.read_text())['pending'], ['guide.md'])
-        # No further file change: the next read still retries the failed file.
-        self.assertIn('hookSpecificOutput', self.event('PostToolUse'))
+        self.assertEqual(self.event('PostToolUse', tool_name='Read'), {})
+        self.assertEqual(self.event('PostToolUse'), {})
+        self.assertIn('systemMessage', self.event('Stop'))
         self.assertEqual(json.loads(self.state.read_text())['pending'], [])
 
     def test_legacy_state_migration(self):
@@ -131,6 +132,7 @@ class PerformanceTests(unittest.TestCase):
                 self.assertTrue(report['errors'])
 
     def test_direct_fallback_normalizes_after_symlink_validation(self):
+        self.event('PreToolUse')
         (self.root / 'docs').mkdir()
         self.file.write_text('We will use this file.\n')
         result = self.event('PostToolUse', tool_name='Write', tool_input={'file_path': 'docs/../guide.md'})
@@ -400,10 +402,10 @@ print(json.dumps(prose_lint.run_hook(dict(hook_event_name='PostToolUse',session_
         with patch.object(hook, 'save_report', side_effect=PermissionError('Permission denied')):
             response = hook.feedback('PostToolUse', result, root=self.root, session='perf')
         context = response['hookSpecificOutput']['additionalContext']
-        self.assertIn('could not complete', context)
+        self.assertNotIn('could not complete', context)
         self.assertIn('Permission denied', context)
         self.assertNotIn('Full report:', context)
-        self.assertEqual(result.status, 'incomplete')
+        self.assertEqual(result.status, 'findings')
         self.assertEqual(len(result.findings), 1)
         self.assertLessEqual(len(context), 16000)
 
@@ -420,7 +422,7 @@ def snapshot(*args, **kwargs):
 prose_lint.snapshot=snapshot
 (root/('.git/'+name+'.ready')).touch()
 while not (root/'.git/go').exists(): time.sleep(.01)
-print(json.dumps(prose_lint.run_hook(dict(hook_event_name='PreToolUse',session_id='perf',cwd=str(root),tool_name='Read'))))
+print(json.dumps(prose_lint.run_hook(dict(hook_event_name='PreToolUse',session_id='perf',cwd=str(root),tool_name='Bash'))))
 """
         processes = [subprocess.Popen([sys.executable, '-c', code, str(SCRIPTS), str(self.root), name],
                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
