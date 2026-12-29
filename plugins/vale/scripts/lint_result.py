@@ -44,8 +44,12 @@ class CheckResult:
     errors: list[Issue]
     coverage: Coverage
     comparison: dict | None = None
+    warnings: list[Issue] = field(default_factory=list)
 
     def finish(self):
+        for items in (self.errors, self.warnings):
+            unique = {(item.code, item.message): item for item in items}
+            items[:] = unique.values()
         self.status = ('incomplete' if self.errors else 'findings' if self.actionable_findings else
                        'clean' if self.submitted_files else 'skipped')
         return self
@@ -69,17 +73,19 @@ def one_line(value):
     return ''.join(c if c.isprintable() else repr(c)[1:-1] for c in str(value))
 
 
-def render_text(result, limit=None, *, prefix='', suffix='', report_path=None):
+def render_text(result, limit=None, *, prefix='', suffix='', report_path=None, max_findings=None):
     """Render only whole entries; count metadata and adapter copy in the budget."""
     entries = [f'{one_line(f.path)}:{f.line if f.line is not None else "?"}:'
                f'{f.column if f.column is not None else "?"}:{one_line(f.rule)}:{one_line(f.message)}'
                for f in result.actionable_findings]
     errors = [f'Vale could not complete the check: {one_line(e.message)}' for e in result.errors]
+    errors.extend(f'Vale warning: {one_line(e.message)}' for e in result.warnings)
     if result.comparison is not None:
         c = result.comparison
         errors.append(f"Comparison: {c['new']} new/actionable, {c['existing']} existing, {c['resolved']} unmatched baseline findings.")
         if c['fallback_reason']:
-            errors.append('Comparison fallback (full-file findings remain actionable): ' + one_line(c['fallback_reason']))
+            scope = 'edited lines only' if max_findings is not None else 'full-file findings remain actionable'
+            errors.append(f'Comparison fallback ({scope}): ' + one_line(c['fallback_reason']))
     skips = [f'Skipped {one_line(e.path)}: {one_line(e.message)}' for e in result.skipped_files]
     if limit is None:
         if not entries and not errors and not skips:
@@ -101,7 +107,7 @@ def render_text(result, limit=None, *, prefix='', suffix='', report_path=None):
         else:
             omitted_errors += 1
     shown = 0
-    for entry in entries:
+    for entry in entries[:max_findings]:
         if len(entry) + 1 <= room:
             selected.append(entry)
             room -= len(entry) + 1

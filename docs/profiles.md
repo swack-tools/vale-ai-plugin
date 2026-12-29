@@ -139,5 +139,5 @@ The [official guidance on STE software](https://www.asd-ste100.org/STEsoftware.h
 places responsibility on writers and doesn't endorse or certify checking tools.
 The [Coder documentation change](https://github.com/coder/coder/pull/27852)
 provides an example of adopting selected editorial principles. This plugin uses
-original guidance inspired by those sources, without copying the official
-dictionary or claiming full standard compliance.
+original guidance inspired by those sources. It doesn't copy the official
+dictionary or claim full standard compliance.

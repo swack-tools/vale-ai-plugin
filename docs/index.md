@@ -37,9 +37,12 @@ multiple sources, which can duplicate feedback.
 
 ## Automatic checks in your editing loop
 
-1. **Observe.** Before the first tool runs, record the workspace file state.
-2. **Check.** After tools finish, run Vale on files whose state changed.
-3. **Finish.** Before the agent stops, check files touched during the session.
+1. **Observe.** Record the initial workspace state before a potential edit.
+2. **Check.** Report new warnings and errors on edited lines once.
+3. **Finish.** Check outstanding edits. Stop gives advice by default.
+
+[Install source grammars](installation.html#source-grammars) to check comments.
+Use [settings](configuration.html#project-selection-policy) to opt into blocking.
 
 Shell scripts, patches, editors, and Model Context Protocol tools can all change local files. Vale
 observes the result without guessing what a shell command does.

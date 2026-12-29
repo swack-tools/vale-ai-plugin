@@ -36,10 +36,17 @@ Use `/hooks` to inspect the source of each registration.
 
 ## The agent finishes with unresolved findings
 
-The Stop hook requests one correction pass. When the client reports that the Stop
-hook is already active, Vale surfaces remaining findings without another block.
-This prevents an endless loop. Ask the agent to fix the remaining findings, or run
-the direct checker to inspect them.
+Stop gives advice by default. Set `mode = "blocking"` in
+`.vale-plugin.toml` to request one correction pass for new errors per turn.
+Warnings and setup failures never block. Run a manual audit to review
+existing issues.
+
+## Missing source grammar
+
+A `W101` warning means Vale lacks a source grammar. Follow the
+[setup instructions](installation.html#source-grammars) and check the
+agent environment. Hooks skip affected files and show one hint per session.
+Run an explicit check after setup to review files that the hook skipped.
 
 ## Migrate the original hook
 
@@ -106,14 +113,14 @@ matched the file.
 
 If hook feedback omits findings, open the reported JSON file. If saving that
 report fails, the hook reports the failure instead of claiming the report exists.
-After a timeout, reduce the changed batch or resolve the stalled parser. Later
-events retry pending files. Don't delete active session lock files.
+After a timeout, reduce the changed batch or resolve the stalled parser. Stop
+retries pending files. Don't delete active session lock files.
 
 ## New-findings mode reports old prose
 
 Inspect `comparison.fallback_reason` in manual JSON or the fallback explanation
 in hook feedback. Custom policy dependencies, changed rules, missing snapshots,
-external parsers, and comparison limits can require full-file feedback. This
+external parsers, and comparison limits can require full-file feedback in manual checks. Hooks still filter by edited line. This
 is conservative behavior, not evidence that every reported occurrence is new.
 
 For hook comparisons, install the mode for all three events, restart the client,

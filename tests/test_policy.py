@@ -192,7 +192,7 @@ class PolicyTests(unittest.TestCase):
         payload['hook_event_name'] = 'Stop'
         run = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), cwd=self.root, capture_output=True, text=True, check=True)
         self.assertIn('fallback', run.stdout.lower())
-        self.assertIn('2 new', run.stdout)
+        self.assertIn('1 new', run.stdout)
 
     def test_removed_wrapper_policy_invalidates_git_comparison(self):
         self.policy('include = ["guide.md"]\n')

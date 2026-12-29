@@ -6,8 +6,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/prose_lint.py\"",
-            "timeout": 60,
-            "statusMessage": "Checking documentation style"
+            "timeout": 60
           }
         ]
       }
@@ -18,8 +17,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/prose_lint.py\"",
-            "timeout": 60,
-            "statusMessage": "Checking documentation style"
+            "timeout": 60
           }
         ]
       }
@@ -30,8 +28,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/prose_lint.py\"",
-            "timeout": 60,
-            "statusMessage": "Checking documentation style"
+            "timeout": 60
           }
         ]
       }

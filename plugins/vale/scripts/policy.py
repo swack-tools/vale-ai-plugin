@@ -23,6 +23,11 @@ class EffectivePolicy:
     include: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
     profile: str = 'auto'
+    mode: str = 'advisory'
+    min_severity: str = 'warning'
+    max_findings: int = 5
+    source_comments: bool = True
+    vocabulary: tuple[str, ...] = ()
     origins: dict[str, str] = field(default_factory=lambda: {k: 'default' for k in ('schema_version', 'scope', 'include', 'exclude', 'profile')})
     formats: dict[str, str] = field(default_factory=dict)
     views: dict[str, str] = field(default_factory=dict)
@@ -66,13 +71,30 @@ def read_config(path, *, limit=MAX_POLICY_BYTES):
 
 
 def validate(values):
-    allowed = {'schema_version', 'scope', 'include', 'exclude', 'profile'}
+    allowed = {'schema_version', 'scope', 'include', 'exclude', 'profile', 'mode',
+               'min_severity', 'max_findings', 'source_comments', 'vocabulary'}
     if unknown := values.keys() - allowed:
         raise ValueError('Unknown wrapper policy keys: ' + ', '.join(sorted(unknown)))
     for key, value in values.items():
         if key == 'schema_version':
             if type(value) is not int or value != 1:
                 raise ValueError('schema_version must be the integer 1.')
+        elif key == 'mode':
+            if value not in ('off', 'advisory', 'blocking'):
+                raise ValueError('mode must be off, advisory or blocking.')
+        elif key == 'min_severity':
+            if value not in ('suggestion', 'warning', 'error'):
+                raise ValueError('min_severity must be suggestion, warning or error.')
+        elif key == 'max_findings':
+            if type(value) is not int or not 1 <= value <= 1000:
+                raise ValueError('max_findings must be an integer from 1 to 1000.')
+        elif key == 'source_comments':
+            if type(value) is not bool:
+                raise ValueError('source_comments must be a boolean.')
+        elif key == 'vocabulary':
+            if not isinstance(value, list) or any(not isinstance(term, str) or not term.strip()
+                                                   or not term.isprintable() for term in value):
+                raise ValueError('vocabulary must be a list of nonempty literal strings.')
         elif key in ('scope', 'profile'):
             choices = ('changed-files', 'new-findings') if key == 'scope' else PROFILES
             if not isinstance(value, str) or value not in choices:
@@ -88,16 +110,24 @@ def validate(values):
 
 
 def load_policy(root, cli_overrides=None):
-    defaults = dict(schema_version=1, scope='changed-files', include=[], exclude=[], profile='auto')
+    defaults = dict(schema_version=1, scope='changed-files', include=[], exclude=[], profile='auto',
+                    mode='advisory', min_severity='warning', max_findings=5,
+                    source_comments=True, vocabulary=[])
     origins = {key: 'default' for key in defaults}
+    user_path = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'vale-plugin/settings.toml'
+    user = tomllib.loads(read_config(user_path).decode('utf-8')) if user_path.exists() or user_path.is_symlink() else {}
     content = policy_bytes(root)
     project = tomllib.loads(content.decode('utf-8')) if content is not None else {}
     explicit = {key: value for key, value in (cli_overrides or {}).items() if value is not None}
-    for values, source in ((project, 'project'), (explicit, 'cli')):
+    for values, source in ((user, 'user'), (project, 'project'), (explicit, 'cli')):
         validate(values)
         defaults.update(values)
         origins.update({key: source for key in values})
+    defaults['vocabulary'] = tuple(dict.fromkeys([*user.get('vocabulary', []), *project.get('vocabulary', [])]))
     config = root / '.vale.ini'
+    if config.is_file() and origins['profile'] == 'user':
+        defaults['profile'] = 'auto'
+        origins['profile'] = 'project'
     if defaults['profile'] != 'auto' and (config.exists() or config.is_symlink()):
         raise ValueError(f"profile={defaults['profile']} conflicts with the root .vale.ini; use profile=auto or remove the root configuration.")
     formats, views = {}, {}

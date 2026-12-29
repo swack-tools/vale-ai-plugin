@@ -15,7 +15,7 @@
       "input_or_trigger": "/vale:check-prose README.md docs/installation.md review only",
       "platform": "claude-code",
       "prerequisites": [
-        "Install Vale in Claude Code with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.23+. Native Windows isn't supported."
+        "Install Vale in Claude Code with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.27+. Native Windows isn't supported."
       ],
       "expected_behavior": "Report configured findings with their file, line, rule, and correction. Leave the document unchanged.",
       "sources": [
@@ -43,7 +43,7 @@
       "input_or_trigger": "$vale:check-prose Review README.md and docs/installation.md without editing.",
       "platform": "codex",
       "prerequisites": [
-        "Install Vale in Codex with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.23+. Native Windows isn't supported."
+        "Install Vale in Codex with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.27+. Native Windows isn't supported."
       ],
       "expected_behavior": "Report configured findings with their file, line, rule, and correction. Leave the document unchanged.",
       "sources": [
@@ -71,7 +71,7 @@
       "input_or_trigger": "/vale:google-prose Write a setup guide for the existing server in docs/setup.md.",
       "platform": "claude-code",
       "prerequisites": [
-        "Install Vale in Claude Code with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.23+. Native Windows isn't supported."
+        "Install Vale in Claude Code with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.27+. Native Windows isn't supported."
       ],
       "expected_behavior": "Write or revise technical prose in Google documentation style, preserve commands and meaning, and verify the result with Vale.",
       "sources": [
@@ -106,7 +106,7 @@
       "input_or_trigger": "$vale:google-prose Rewrite the installation section for a first-time contributor.",
       "platform": "codex",
       "prerequisites": [
-        "Install Vale in Codex with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.23+. Native Windows isn't supported."
+        "Install Vale in Codex with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.27+. Native Windows isn't supported."
       ],
       "expected_behavior": "Revise technical prose, preserve commands and meaning, and verify the result with Vale. Report unresolved findings.",
       "sources": [
@@ -141,7 +141,7 @@
       "input_or_trigger": "/vale:rewrite-prose Rewrite all Markdown files using Vale's recommended corrections. Preserve technical meaning and verify every changed file.",
       "platform": "claude-code",
       "prerequisites": [
-        "Install the Vale Claude Code plugin. Provide Python 3.11+ and Vale 3.23+. Native Windows is not supported."
+        "Install the Vale Claude Code plugin. Provide Python 3.11+ and Vale 3.27+. Native Windows is not supported."
       ],
       "expected_behavior": "Check only Markdown files, apply context-safe Vale recommendations, preserve technical meaning, verify changed files, and report unresolved findings.",
       "sources": [
@@ -169,7 +169,7 @@
       "input_or_trigger": "$vale:rewrite-prose Rewrite all Markdown files using Vale's recommended corrections. Preserve technical meaning and verify every changed file.",
       "platform": "codex",
       "prerequisites": [
-        "Install the Vale Codex plugin. Provide Python 3.11+ and Vale 3.23+. Native Windows is not supported."
+        "Install the Vale Codex plugin. Provide Python 3.11+ and Vale 3.27+. Native Windows is not supported."
       ],
       "expected_behavior": "Check only Markdown files, apply context-safe Vale recommendations, preserve technical meaning, verify changed files, and report unresolved findings.",
       "sources": [
@@ -197,7 +197,7 @@
       "input_or_trigger": "/vale:procedural-prose Rewrite this procedure as a clear procedure: \"If the backup succeeds, stop the service and install the update.\" Preserve the condition and action order.",
       "platform": "claude-code",
       "prerequisites": [
-        "Install Vale in Claude Code with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.23+. Native Windows isn't supported. The procedural skill is experimental."
+        "Install Vale in Claude Code with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.27+. Native Windows isn't supported. The procedural skill is experimental."
       ],
       "expected_behavior": "For the example condition, keep the condition before two ordered steps: stop the service, then install the update. This is illustrative guidance, not an evaluated result or ASD-STE100 certification.",
       "sources": [
@@ -225,7 +225,7 @@
       "input_or_trigger": "$vale:procedural-prose Rewrite this procedure as a clear procedure: \"If the backup succeeds, stop the service and install the update.\" Preserve the condition and action order.",
       "platform": "codex",
       "prerequisites": [
-        "Install Vale in Codex with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.23+. Native Windows isn't supported. The procedural skill is experimental."
+        "Install Vale in Codex with plugin and lifecycle-hook support. Provide Python 3.11+ and Vale 3.27+. Native Windows isn't supported. The procedural skill is experimental."
       ],
       "expected_behavior": "For the example condition, keep the condition before two ordered steps: stop the service, then install the update. This is illustrative guidance, not an evaluated result or ASD-STE100 certification.",
       "sources": [
@@ -250,7 +250,7 @@
   "platforms": {
     "claude-code": {
       "status": "documented",
-      "notes": "Invoke skills as namespaced slash commands. The shared lifecycle hooks require a supported Claude Code plugin runtime. The host requires Python 3.11+ and Vale 3.23+; native Windows isn't supported.",
+      "notes": "Invoke skills as namespaced slash commands. The shared lifecycle hooks require a supported Claude Code plugin runtime. The host requires Python 3.11+ and Vale 3.27+; native Windows isn't supported.",
       "sources": [
         {
           "path": "docs/usage.md",
@@ -270,7 +270,7 @@
     },
     "codex": {
       "status": "documented",
-      "notes": "Invoke skills with $vale:skill-name or select them with /skills. Review and trust hooks in /hooks. Codex 0.158.0 doesn't recognize /prompts:vale; only older clients that support custom prompts can use the separate legacy template. The host requires Python 3.11+ and Vale 3.23+; native Windows isn't supported.",
+      "notes": "Invoke skills with $vale:skill-name or select them with /skills. Review and trust hooks in /hooks. Codex 0.158.0 doesn't recognize /prompts:vale; only older clients that support custom prompts can use the separate legacy template. The host requires Python 3.11+ and Vale 3.27+; native Windows isn't supported.",
       "sources": [
         {
           "path": "docs/usage.md",
@@ -328,7 +328,7 @@
         "path": "plugins/vale/hooks/hooks.json",
         "pointer": "/hooks/PreToolUse/0/hooks/0"
       },
-      "description": "When the first tool call starts a new session, establish the workspace file-state baseline and return empty JSON on success without linting unchanged files.",
+      "description": "Before a potential edit, record the initial workspace state silently. Skip known read-only tools.",
       "sources": [
         {
           "path": "docs/behavior.md",
@@ -344,7 +344,7 @@
         "path": "plugins/vale/hooks/hooks.json",
         "pointer": "/hooks/PostToolUse/0/hooks/0"
       },
-      "description": "After a tool changes an eligible document and Vale finds a configured issue, check the changed file and add findings to model context while preserving the tool's original output and exit status.",
+      "description": "After a supported file changes, report new findings on edited lines once. Show up to five findings and a count by default.",
       "sources": [
         {
           "path": "docs/behavior.md",
@@ -360,7 +360,7 @@
         "path": "plugins/vale/hooks/hooks.json",
         "pointer": "/hooks/Stop/0/hooks/0"
       },
-      "description": "When the agent is ready to finish with findings remaining in a touched file, check it and request one correction pass. On the active retry, report remaining findings without requesting another continuation.",
+      "description": "Check outstanding edits and give advice by default. Blocking mode allows one correction pass per turn for new errors. Warnings and setup issues never block.",
       "sources": [
         {
           "path": "docs/behavior.md",
@@ -372,5 +372,11 @@
       ]
     }
   ],
-  "changelog": null
+  "changelog": {
+    "path": "CHANGELOG.md",
+    "format": "markdown",
+    "mode": "section",
+    "required": true,
+    "heading_path": ["Changelog", "Unreleased"]
+  }
 }

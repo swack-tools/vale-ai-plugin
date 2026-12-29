@@ -24,9 +24,15 @@ python3 /absolute/plugin/scripts/prose_lint.py --check ./README.md ./docs/guide.
 ```
 
 The checker accepts files, not directories. For a directory request, list its
-supported files first and check them in batches. It skips symlinks and requires
+supported files first. Check them in batches. It skips symlinks and requires
 files inside the workspace. Report unsupported paths instead of silently
 treating them as checked.
+
+For a full audit, pass `--scope changed-files`. Automatic limits and comment
+exceptions don't apply. Report warnings and skipped files, including missing
+grammars. Never claim that skipped files passed. For automatic feedback, fix
+real problems in text you wrote. Leave false positives alone. Don't edit
+unrelated text or rename identifiers to satisfy a rule.
 
 For a review request, report file, line, rule, and a concise correction without
 editing. When the user requests fixes, preserve technical meaning and examples,
@@ -64,8 +70,8 @@ review is complete.
 ## Choose a check scope
 
 Use `--all` only when the user requests a full workspace audit across every
-eligible prose file. It can include source files and source comments. It does
-not mean every file of a user-specified type.
+eligible prose file. It can include source files and source comments. It doesn't
+mean every file of a user-specified type.
 
 When the user names an extension such as “all Markdown files,” enumerate only
 matching files and pass those paths to `--check`. Don't use `--all` for a

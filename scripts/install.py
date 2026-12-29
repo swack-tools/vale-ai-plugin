@@ -77,7 +77,7 @@ def install(config, user, uninstall, host="codex", feedback_scope=None):
             command = command.removesuffix(MARKER) + f'--scope {feedback_scope} ' + MARKER
         for event in ('PreToolUse', 'PostToolUse', 'Stop'):
             hooks.setdefault(event, []).append({'hooks': [{'type': 'command', 'command': command,
-                                                         'timeout': 60, 'statusMessage': 'Checking documentation style'}]})
+                                                         'timeout': 60}]})
         # Project hook discovery follows config layers. Preserve existing settings.
         config_file = config / 'config.toml'
         if host == 'codex' and not config_file.exists():
@@ -91,7 +91,7 @@ def install(config, user, uninstall, host="codex", feedback_scope=None):
         if host == 'codex':
             print('If hooks are disabled in config.toml, enable them with: codex --enable hooks')
         if not shutil.which('vale'):
-            print('Vale is missing. Install Vale 3.23 or later before using the hook.')
+            print('Vale is missing. Install Vale 3.27 or later before using the hook.')
         if not user and (config.parent / '.vale.ini').exists():
             print('The project .vale.ini takes precedence. Run vale sync if its packages are missing.')
 

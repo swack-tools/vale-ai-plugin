@@ -40,6 +40,11 @@ class ResultTests(unittest.TestCase):
         return result.returncode, json.loads(result.stdout)
 
     def event(self, name, **kw):
+        if name == 'PostToolUse':
+            text = self.file.read_text()
+            self.file.write_text('')
+            self.event('PreToolUse')
+            self.file.write_text(text)
         payload = dict(hook_event_name=name, session_id='report-session', cwd=str(self.root),
                        tool_name='Write', tool_input={'file_path': str(self.file)})
         payload.update(kw)
@@ -151,6 +156,7 @@ class ResultTests(unittest.TestCase):
         self.assertTrue(result['errors'])
 
     def test_large_feedback_is_complete_and_bounded(self):
+        self.file.write_text('We use this.\n' * 100)
         alerts = [dict(ALERT, Line=i+1, Message='Message ' + 'long ' * 100) for i in range(100)]
         self.fake_vale(f'print(json.dumps({{sys.argv[-1]: {alerts!r}}}))')
         post = self.event('PostToolUse')['hookSpecificOutput']['additionalContext']
@@ -163,8 +169,7 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(reports[0].stat().st_mode & 0o777, 0o600)
         active = self.event('Stop', stop_hook_active=True)
         self.assertNotIn('decision', active)
-        self.assertLessEqual(len(active['systemMessage']), 16000)
-        self.assertIn('unresolved', active['systemMessage'])
+        self.assertEqual(active, {})
 
     def test_oversized_single_finding_is_omitted_whole(self):
         alert = dict(ALERT, Message='START-' + 'x' * 17000 + '-END')
@@ -184,7 +189,7 @@ class ResultTests(unittest.TestCase):
         self.fake_vale(f'print(json.dumps({{sys.argv[-1]: [{alert!r}]}}))')
         post = self.event('PostToolUse')['hookSpecificOutput']['additionalContext']
         self.assertIn('report', post.lower())
-        self.assertIn('could not complete', post)
+        self.assertNotIn('could not complete', post)
         self.assertEqual(self.file.read_text(), original)
 
     def test_custom_rules_have_neutral_prefix(self):

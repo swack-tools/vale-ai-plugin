@@ -78,7 +78,7 @@ def main():
         project.mkdir(); home.mkdir(exist_ok=True)
         subprocess.run(['git', 'init', '-q', str(project)], check=True)
         (project / '.vale-plugin.toml').write_text(
-            f'scope = "{args.feedback_scope}"\ninclude = ["smoke.md"]\n')
+            f'mode = "blocking"\nscope = "{args.feedback_scope}"\ninclude = ["smoke.md"]\n')
         env = isolated_environment(base)
         if not args.plugin:
             subprocess.run(['python3', str(source / 'scripts/install.py'), '--project', str(project)], check=True, capture_output=True, env=env, timeout=60)

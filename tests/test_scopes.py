@@ -77,16 +77,17 @@ class ScopeTests(unittest.TestCase):
         self.event('PreToolUse')
         self.file.write_text(NEW)
         self.event('PostToolUse')
-        self.assertIn('1 new', str(self.event('Stop')))
+        self.assertEqual(self.event('Stop'), {})
 
-    def test_stop_still_reports_unfixed_new_violation(self):
+    def test_stop_blocks_only_when_requested(self):
+        (self.root / '.vale-plugin.toml').write_text('mode = "blocking"')
         self.event('PreToolUse')
         self.file.write_text(NEW)
         self.event('PostToolUse')
         self.assertEqual(self.event('Stop')['decision'], 'block')
         guarded = self.event('Stop', stop_hook_active=True)
         self.assertNotIn('decision', guarded)
-        self.assertIn('1 new', guarded['systemMessage'])
+        self.assertEqual(guarded, {})
 
     def test_new_file_reports_all_findings(self):
         self.event('PreToolUse')
@@ -106,8 +107,8 @@ class ScopeTests(unittest.TestCase):
         self.event('PreToolUse', scope='changed-files')
         self.assertFalse(list((self.root / '.git/vale-state').glob('*.baseline')))
 
-    def test_missing_baseline_falls_back(self):
-        self.assertIn('fallback', str(self.event('PostToolUse')).lower())
+    def test_missing_baseline_starts_tracking(self):
+        self.assertEqual(self.event('PostToolUse'), {})
 
     def test_all_ignores_session_baseline(self):
         self.event('PreToolUse')
@@ -281,9 +282,10 @@ class ScopeTests(unittest.TestCase):
             payload['hook_event_name'] = 'Stop'
             output = str(hook.run_hook(payload, scope='new-findings'))
             self.assertIn('Bundled styles or vocabulary changed', output)
-            self.assertIn('2 new', output)
+            self.assertIn('1 new', output)
             rule = package / 'styles/Google/Latin.yml'
             rule.write_text(rule.read_text() + '\n# changed\n')
+            self.file.write_text(NEW + '\nUse e.g. another test.\n')
             self.assertIn('local rule changed', str(hook.run_hook(payload, scope='new-findings')))
 
     def test_manual_scope_does_not_create_session_state(self):
@@ -340,6 +342,8 @@ class ScopeTests(unittest.TestCase):
                         self.assertEqual(response.returncode, 0, response.stderr)
                         if event == 'PreToolUse':
                             self.file.write_text(NEW)
+                        elif event == 'Stop':
+                            self.assertEqual(json.loads(response.stdout), {})
                         else:
                             self.assertIn('1 new', response.stdout)
                             self.assertIn('1 existing', response.stdout)

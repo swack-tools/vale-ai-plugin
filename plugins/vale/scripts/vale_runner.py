@@ -1,5 +1,9 @@
 """Select safe file operands and normalize Vale's machine-readable results."""
 import json
+import os
+import re
+
+import grammars
 from pathlib import Path
 import shutil
 import subprocess
@@ -115,7 +119,7 @@ def decode_alert(alert, path):
                    alert['Severity'], alert['Message'], alert['Match'], link, suggestions, action)
 
 
-def run_check(root, names, *, deadline=None, documents=None, policy=None):
+def run_check(root, names, *, deadline=None, documents=None, policy=None, automatic=False):
     deadline = deadline or Deadline(50)
     result = empty_result(root, names)
     try:
@@ -138,6 +142,15 @@ def run_check(root, names, *, deadline=None, documents=None, policy=None):
             if path.stat().st_size > MAX_BYTES:
                 result.errors.append(Issue('file_limit', f'{name} exceeds the 1 MiB file limit; exclude or split it before checking.', name))
                 continue
+            parser = {'.rst': 'rst2html', '.adoc': 'asciidoctor'}.get(path.suffix.lower())
+            if parser and result.coverage.source == 'bundled' and not shutil.which(parser):
+                result.errors.append(Issue('missing_parser', f'{parser} not found on PATH.', name))
+                continue
+            language = grammars.grammar(name, policy)
+            if language and result.coverage.source == 'bundled' and not grammars.installed(language, PACKAGE):
+                result.skipped_files.append(Issue('missing_grammar', f'Missing {language} grammar.', name))
+                result.warnings.append(Issue('missing_grammar', grammars.HINT))
+                continue
             if documents is not None or (result.coverage.source == 'bundled' and path.suffix != path.suffix.lower()):
                 aliases.append((name, path))
             else:
@@ -151,12 +164,12 @@ def run_check(root, names, *, deadline=None, documents=None, policy=None):
         return result.finish()
     vale = shutil.which('vale')
     if not vale:
-        result.errors.append(Issue('missing_vale', 'Vale is missing from PATH. Install Vale 3.23 or later, then restart your coding agent.'))
+        result.errors.append(Issue('missing_vale', 'Vale is missing from PATH. Install Vale 3.27 or later, then restart your coding agent.'))
         return result.finish()
     jobs = [(paths[i:i+50], None) for i in range(0, len(paths), 50)]
     jobs += [([pair], str(pair[1].with_suffix(pair[1].suffix.lower())) if result.coverage.source == 'bundled'
               else _vale_path(root, pair[1])) for pair in aliases]
-    return _execute(root, result, jobs, deadline, vale, captured=documents)
+    return _execute(root, result, jobs, deadline, vale, policy, captured=documents, automatic=automatic)
 
 
 def check_document(root, text, logical_path, *, deadline=None, policy=None, relative_identity=False):
@@ -185,14 +198,16 @@ def check_document(root, text, logical_path, *, deadline=None, policy=None, rela
         identity = Path(_vale_path(root, path))
     logical = str(identity.with_suffix(identity.suffix.lower())) if result.coverage.source == 'bundled' else str(identity)
     result_path = str(path)
-    return _execute(root, result, [([(name, path)], logical)], deadline, vale, document=text,
+    return _execute(root, result, [([(name, path)], logical)], deadline, vale, policy, document=text,
                     result_paths={name: result_path})
 
 
-def _execute(root, result, jobs, deadline, vale, *, document=None, captured=None, result_paths=None):
+def _execute(root, result, jobs, deadline, vale, policy, *, document=None, captured=None, result_paths=None, automatic=False):
     captured_bytes = 0
     for batch, logical in jobs:
         command = [vale, '--no-global', '--config', result.config_path, '--output=JSON']
+        if automatic and result.coverage.source == 'bundled':
+            command.append('--minAlertLevel=' + policy.min_severity)
         if logical:
             mapping = {}
             _map_vale_path(mapping, logical, (result_paths or {}).get(batch[0][0], str(batch[0][1])))
@@ -222,17 +237,37 @@ def _execute(root, result, jobs, deadline, vale, *, document=None, captured=None
                         captured_bytes += size
             else:
                 command += ['--', *(_vale_path(root, path) for name, path in batch)]
-            proc = run_process(command, input=content, cwd=root, deadline=deadline, timeout=20)
+            proc = run_process(command, input=content, cwd=root, deadline=deadline, timeout=20,
+                               env=dict(os.environ, VALE_GRAMMARS_PATH=str(grammars.directory())))
+            missing, fatal = set(), []
+            for line in dict.fromkeys(proc.stderr.strip().splitlines()):
+                if not line.strip():
+                    continue
+                if match := re.match(r'W[0-9]+\s+grammar "([^"]+)" is not installed', line):
+                    missing.add(match[1])
+                    result.warnings.append(Issue('missing_grammar', grammars.HINT))
+                elif re.match(r'W[0-9]+\b', line):
+                    result.warnings.append(Issue('engine_warning', line))
+                else:
+                    fatal.append(line)
             try:
                 found, issues = decode_findings(proc.stdout, mapping)
             except (ValueError, TypeError) as exc:
-                raise RuntimeError((proc.stderr or proc.stdout).strip() or str(exc)) from exc
-            result.findings.extend(found)
+                raise RuntimeError('\n'.join(fatal) or proc.stdout.strip() or str(exc)) from exc
+            # Project StylesPath can supply its own modules. Discard delimiter
+            # fallback alerts if Vale couldn't find one there or in our store.
+            skipped = set()
+            for name, path in batch:
+                language = grammars.grammar(name, policy)
+                if language in missing:
+                    result.skipped_files.append(Issue('missing_grammar', f'Missing {language} grammar.', name))
+                    skipped.add(str(path))
+            result.findings.extend(f for f in found if f.path not in skipped)
             result.errors.extend(issues)
-            if proc.stderr.strip() or proc.returncode not in (0, 1) or (proc.returncode and not found):
-                raise RuntimeError(proc.stderr.strip() or f'Vale exited with status {proc.returncode}.')
+            if fatal or proc.returncode not in (0, 1) or (proc.returncode and not found):
+                raise RuntimeError('\n'.join(fatal) or f'Vale exited with status {proc.returncode}.')
             if not issues:
-                result.submitted_files.extend(name for name, path in batch)
+                result.submitted_files.extend(name for name, path in batch if str(path) not in skipped)
         except DeadlineExceeded as exc:
             # Keep completed findings/submissions so orchestration can retry only
             # unfinished files, without processing further batches after expiry.

@@ -40,7 +40,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(result['overall_status'], 'incomplete')
 
     def test_doctor_optional_parser_warning(self):
-        self.fake("print('vale version 3.23.0' if '--version' in sys.argv else '{}')\n")
+        self.fake("print('vale version 3.27.0' if '--version' in sys.argv else '{}')\n")
         code, result = self.doctor()
         self.assertEqual(code, 0)
         self.assertEqual(result['formats']['rst']['status'], 'missing_parser')
@@ -120,7 +120,7 @@ class DoctorTests(unittest.TestCase):
             fake_vale='import sys, time\n'
                       "if '--version' in sys.argv:\n"
                       "    time.sleep(.05)\n"
-                      "    print('vale version 3.23.0')\n"
+                      "    print('vale version 3.27.0')\n"
                       'else:\n'
                       '    time.sleep(2)\n')
         self.assertLess(time.monotonic() - started, 1.0)
@@ -156,7 +156,7 @@ class DoctorTests(unittest.TestCase):
         command = scripts / 'vale'
         command.write_text('#!' + sys.executable + '\n'
                            "import sys\n"
-                           "print('vale version 3.23.0' if '--version' in sys.argv else '{}')\n")
+                           "print('vale version 3.27.0' if '--version' in sys.argv else '{}')\n")
         command.chmod(0o755)
         import importlib
         sys.path.insert(0, str(HOOK.parent))

@@ -71,13 +71,13 @@ def benchmark(count, samples):
                 elapsed = time.perf_counter() - start
                 if run.returncode or json.loads(run.stdout) != {}:
                     raise RuntimeError(run.stdout + run.stderr)
-                state = next((root / '.git/vale-state').glob('*.json'))
+                state = next((root / '.git/vale-state').glob('*.json'), None)
                 if trial:
                     measurements.append(elapsed)
-                    writes += int(before != state.stat().st_mtime_ns)
+                    writes += int(before != (state.stat().st_mtime_ns if state else None))
             timings[event] = dict(median=statistics.median(measurements), samples=measurements,
                                   state_writes=writes)
-        return dict(files=count, timings=timings, state_bytes=state.stat().st_size)
+        return dict(files=count, timings=timings, state_bytes=state.stat().st_size if state else 0)
 
 
 def main():

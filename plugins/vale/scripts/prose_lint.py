@@ -18,6 +18,9 @@ from deadline import Deadline, DeadlineExceeded, OutputLimitExceeded, run_proces
 
 from lint_result import Issue, render_text
 import vale_runner
+import baseline
+import grammars
+import hook_filter
 import policy as selection_policy
 
 # Preserve helper names used by existing callers of the original single module.
@@ -88,32 +91,6 @@ def snapshot(root, *, deadline=None, policy=None):
     return result
 
 
-def direct_paths(payload, root, cwd, policy=None):
-    if payload.get('tool_name') not in {'apply_patch', 'Edit', 'Write'}:
-        return set()
-    inputs = payload.get('tool_input')
-    if not isinstance(inputs, dict):
-        return set()
-    names = [inputs[k] for k in ('file_path', 'path') if isinstance(inputs.get(k), str)]
-    patch = inputs.get('command', inputs.get('patch', ''))
-    if isinstance(patch, str) and payload.get('tool_name') in {'apply_patch', 'Edit', 'Write'}:
-        for line in patch.splitlines():
-            for prefix in ('*** Add File: ', '*** Update File: ', '*** Move to: '):
-                if line.startswith(prefix):
-                    names.append(line[len(prefix):])
-    selected = set()
-    for name in names:
-        path = Path(name) if Path(name).is_absolute() else cwd / name
-        # Preserve symlink components until eligible() checks them.
-        try:
-            relative = str(path.absolute().relative_to(root))
-        except ValueError:
-            continue
-        if eligible(root, relative, policy):
-            selected.add(str(path.resolve().relative_to(root)))
-    return selected
-
-
 def state_directory(root, *, deadline=None):
     try:
         base = Path(os.fsdecode(git(root, 'rev-parse', '--absolute-git-dir', deadline=deadline)).strip())
@@ -150,6 +127,20 @@ def validate_state(data):
     all_names = [*(files or {}), *data['touched'], *data.get('pending', [])]
     if any(Path(name).is_absolute() or '..' in Path(name).parts for name in all_names):
         raise RuntimeError('Invalid path in Vale session state.')
+    for field in ('lines', 'seen', 'latest', 'blocking'):
+        entries = data.get(field, {})
+        if not isinstance(entries, dict):
+            raise RuntimeError('Invalid Vale line state.')
+        for name, value in entries.items():
+            if Path(name).is_absolute() or '..' in Path(name).parts:
+                raise RuntimeError('Invalid Vale state path.')
+            if field in ('seen', 'blocking'):
+                if not isinstance(value, list) or any(not isinstance(x, str) for x in value):
+                    raise RuntimeError('Invalid Vale finding state.')
+            elif value is not None and not isinstance(value, str):
+                raise RuntimeError('Invalid Vale fingerprint.')
+    if not isinstance(data.get('diagnosed', []), list) or any(not isinstance(item, str) for item in data.get('diagnosed', [])):
+        raise RuntimeError('Invalid Vale diagnostic state.')
     data['schema_version'] = 1
     data.setdefault('pending', [])
     return data
@@ -185,6 +176,8 @@ def locked_state(root, session, *, deadline=None):
             data = {'schema_version': 1, 'files': None, 'touched': [], 'pending': []}
         yield data
         serialized = json.dumps(data, sort_keys=True)
+        if len(serialized) > 16 * 1024 * 1024:
+            raise RuntimeError('Vale session state exceeds the 16 MiB limit.')
         if serialized == original:
             return
         fd, temporary = tempfile.mkstemp(dir=directory, prefix=key, suffix='.tmp')
@@ -214,24 +207,102 @@ def save_report(root, session, result):
     return destination
 
 
-def feedback(event, result, active=False, *, root=None, session=None):
-    suffix = ('Vale already requested a correction pass; report unresolved findings or incomplete checks to the user.'
-              if active else '')
+def feedback(event, result, active=False, *, root=None, session=None, block=False, max_findings=5):
+    guidance = ('Fix real problems in text you wrote. Leave false positives alone. '
+                'Do not edit unrelated text or rename identifiers to satisfy a rule.')
+    prefix = guidance if result.actionable_findings else ''
+    if block and not any(f.severity == 'error' for f in result.actionable_findings[:max_findings]):
+        prefix = 'New Vale errors remain. Review the outstanding errors. ' + guidance
     report_path = None
-    if len(render_text(result)) + len(suffix) + 256 > 16000 and root is not None:
+    if (len(result.actionable_findings) > max_findings or len(render_text(result)) + 512 > 16000) and root is not None:
         try:
             report_path = save_report(root, session, result)
         except (OSError, RuntimeError) as exc:
-            result.errors.append(Issue('report_error', 'Could not save the full report: ' + str(exc)))
-            result.finish()
-    prefix = ('Vale could not complete the check. Resolve the diagnostic before claiming a clean check.'
-              if result.errors else 'Fix the Vale style findings in the changed files:')
-    text = render_text(result, 16000, prefix=prefix, suffix=suffix, report_path=report_path)
+            result.warnings.append(Issue('report_error', 'Could not save the full report: ' + str(exc)))
+    text = render_text(result, 16000, prefix=prefix, report_path=report_path, max_findings=max_findings)
     if event == 'PostToolUse':
         return {'hookSpecificOutput': {'hookEventName': event, 'additionalContext': text}}
-    if event == 'Stop' and not active:
+    if event == 'Stop' and block and not active and not result.errors:
         return {'decision': 'block', 'reason': text}
     return {'systemMessage': text}
+
+
+def check_changes(root, data, current, event, payload, policy, deadline):
+    """Run under the session lock. Never infer a write from a tool argument."""
+    previous = data['files']
+    changed = {name for name in current if current[name] != previous.get(name)}
+    deleted = previous.keys() - current.keys()
+    for field in ('seen', 'blocking', 'latest'):
+        for name in deleted:
+            data.get(field, {}).pop(name, None)
+    data['files'] = current
+    data['touched'] = sorted((set(data['touched']) | changed) & current.keys())
+    data['pending'] = sorted(set(data['pending']) & current.keys())
+    selected = set()
+    documents = {}
+    retained = 0
+    for name in changed:
+        deadline.check()
+        try:
+            content = baseline.safe_bytes(root / name).decode()
+            content_key = hook_filter.key(content)
+            last = data.get('latest', {}).get(name)
+            same = (last == content_key if last else name in previous and
+                    data['lines'].get(name) == hook_filter.line_keys(content))
+            if same:
+                continue
+            data.setdefault('latest', {})[name] = content_key
+            if policy.scope == 'changed-files':
+                size = len(content.encode())
+                if retained + size <= vale_runner.MAX_DOCUMENT_BYTES:
+                    retained += size
+                    documents[name] = content
+        except (OSError, ValueError):
+            pass  # Let the runner explain unreadable or oversized files.
+        selected.add(name)
+    stop = event == 'Stop'
+    if stop:
+        selected.update(data['pending'])
+        if policy.mode == 'blocking':
+            selected.update(data.get('blocking', {}))
+    if not selected:
+        return {}
+    directory = None
+    if policy.scope == 'new-findings':
+        directory = baseline.session_directory(state_directory(root, deadline=deadline), payload['session_id'])
+    if stop and policy.scope == 'changed-files':
+        for name in selected - documents.keys():
+            try:
+                deadline.check()
+                text = baseline.safe_bytes(root / name).decode()
+                size = len(text.encode())
+                if retained + size <= vale_runner.MAX_DOCUMENT_BYTES:
+                    retained += size
+                    documents[name] = text
+            except (ValueError, OSError):
+                pass  # The runner reports files that cannot be read again at Stop.
+    result = scoped_check(root, sorted(selected), deadline=deadline, scope=policy.scope,
+                          directory=directory, policy=policy, documents=documents, automatic=True)
+    data['pending'] = sorted((set(data['pending']) | selected) - set(result.submitted_files)
+                             - {item.path for item in result.skipped_files})
+    incomplete = bool(result.errors)
+    hook_filter.select(root, data, result, documents, policy)
+    block = False
+    if stop:
+        turn = payload.get('turn_id')
+        active = payload.get('stop_hook_active') is True
+        blocked = turn is not None and turn == data.get('blocked_turn')
+        block = bool(data.get('blocking')) and policy.mode == 'blocking' and not (blocked or active or incomplete)
+        data.pop('blocking', None)
+        if block:
+            data['blocked_turn'] = turn
+            if not result.findings and not result.warnings:
+                return {'decision': 'block', 'reason': 'New Vale errors remain. Review the earlier findings once. '
+                        'Fix only real problems in text you wrote. Leave unrelated text and identifiers alone.'}
+    if result.findings or result.errors or result.warnings:
+        return feedback(event, result, root=root, session=payload['session_id'],
+                        block=block, max_findings=policy.max_findings)
+    return {}
 
 
 def run_hook(payload, *, deadline=None, scope=None, cli_overrides=None):
@@ -245,63 +316,59 @@ def run_hook(payload, *, deadline=None, scope=None, cli_overrides=None):
     cwd_value = payload.get('cwd')
     if not isinstance(session, str) or not session or not isinstance(cwd_value, str):
         raise ValueError('Hook input requires session_id and cwd.')
-    active = payload.get('stop_hook_active') is True
+    if event != 'Stop' and payload.get('tool_name') in {'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'mcp__files__read'}:
+        return {}
     root = Path(cwd_value).absolute()
     policy = None
     try:
         deadline.check()
         root = workspace(root.resolve(strict=True), deadline=deadline)
-        policy = selection_policy.load_policy(root, {**(cli_overrides or {}), **({'scope': scope} if scope is not None else {})})
-        scope = policy.scope
+        overrides = dict(cli_overrides or {})
+        if scope is not None:
+            overrides['scope'] = scope
+        try:
+            policy = selection_policy.load_policy(root, overrides)
+        except (OSError, ValueError) as exc:
+            if event != 'Stop':
+                return {}
+            with locked_state(root, session, deadline=deadline) as data:
+                result = empty_result(root)
+                result.errors.append(Issue('policy_error', str(exc)))
+                hook_filter.deduplicate(data, result)
+                return feedback(event, result.finish(), root=root, session=session) if result.errors else {}
+        if policy.mode == 'off':
+            return {}
         with locked_state(root, session, deadline=deadline) as data:
-            if event == 'PreToolUse' and data['files'] is not None:
+            if event == 'PreToolUse' and 'lines' in data:
                 return {}
             current = snapshot(root, deadline=deadline, policy=policy)
-            changed = ({name for name, signature in current.items() if data['files'].get(name) != signature}
-                       if data['files'] is not None else set())
-            if event == 'PreToolUse':
+            if not policy.source_comments:
+                current = {name: stat for name, stat in current.items() if not grammars.grammar(name, policy)}
+            if 'lines' not in data:
                 data['files'] = current
-                if scope == 'new-findings':
-                    import baseline
+                data['lines'] = hook_filter.capture(root, current, deadline)
+                if policy.scope == 'new-findings':
                     directory = baseline.session_directory(state_directory(root, deadline=deadline), session)
                     baseline.capture(directory, root, current, deadline, wrapper_policy=policy)
                 return {}
-            if event == 'PostToolUse':
-                changed |= direct_paths(payload, root, Path(cwd_value).resolve(), policy) & current.keys()
-            touched = (set(data['touched']) | changed) & current.keys()
-            pending = (set(data['pending']) | changed) & current.keys()
-            selected = touched if event == 'Stop' else pending
-            data['files'] = current
-            data['touched'] = sorted(touched)
-            data['pending'] = sorted(pending | selected)
-            directory = None
-            if scope == 'new-findings':
-                import baseline
-                directory = baseline.session_directory(state_directory(root, deadline=deadline), session)
-            result = scoped_check(root, sorted(selected), deadline=deadline, scope=scope, directory=directory, policy=policy)
-            data['pending'] = sorted((pending | selected) - set(result.submitted_files))
-            if result.status in {'findings', 'incomplete'}:
-                return feedback(event, result, active, root=root, session=session)
-            if result.comparison and result.comparison['fallback_reason']:
-                return {'systemMessage': render_text(result, 16000)}
-            return {}
+            return check_changes(root, data, current, event, payload, policy, deadline)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = empty_result(root, policy=policy)
         result.errors.append(Issue('hook_error', str(error)))
-        return feedback(event, result.finish(), active, root=root, session=session)
+        return feedback(event, result.finish(), root=root, session=session)
 
 
 
-def scoped_check(root, names, *, deadline, scope='changed-files', directory=None, revision=None, policy=None):
+def scoped_check(root, names, *, deadline, scope='changed-files', directory=None, revision=None, policy=None, documents=None, automatic=False):
     if scope == 'changed-files' or (not names and revision is None):
-        return run_check(root, names, deadline=deadline, **({"policy": policy} if policy is not None else {}))
-    import baseline
+        return run_check(root, names, deadline=deadline, policy=policy, automatic=automatic)
     try:
         identity = baseline.policy_identity(root, deadline, wrapper_policy=policy)
     except (OSError, ValueError, RuntimeError):
         identity = None
-    documents = {}
-    result = run_check(root, names, deadline=deadline, documents=documents if identity is not None else None, policy=policy)
+    if documents is None and identity is not None:
+        documents = {}
+    result = run_check(root, names, deadline=deadline, documents=documents, policy=policy, automatic=automatic)
     return baseline.compare(root, result, documents, identity, directory=directory, revision=revision, deadline=deadline, wrapper_policy=policy)
 
 class ArgumentParser(argparse.ArgumentParser):
@@ -346,7 +413,7 @@ def check_stdin(root, args, policy, deadline):
         result.finish()
     result.requested_files = [identity]
     result.submitted_files = [identity for _ in result.submitted_files]
-    for item in [*result.findings, *result.skipped_files, *result.errors]:
+    for item in [*result.findings, *result.skipped_files, *result.errors, *result.warnings]:
         if item.path is not None:
             item.path = identity
     return result

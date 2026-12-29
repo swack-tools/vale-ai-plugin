@@ -32,6 +32,7 @@ development dependencies.
 python3 -m pip install -r requirements-dev.txt
 python3 scripts/check_catalog_info.py
 python3 scripts/validate_plugin.py
+python3 plugins/vale/scripts/setup_grammars.py
 python3 -m unittest discover -s tests -v
 python3 scripts/check_docs.py
 python3 scripts/codex_smoke.py --plugin
@@ -106,6 +107,7 @@ Install the [optional parsers](installation.html#optional-markup-parsers), then
 require their integration cases during validation:
 
 ```sh
+python3 plugins/vale/scripts/setup_grammars.py
 VALE_REQUIRE_PARSERS=1 python3 -m unittest discover -s tests -v
 python3 scripts/benchmark_hooks.py --files 1000 4000 20000 --samples 5 --output /tmp/vale-benchmark.json
 ```
@@ -124,12 +126,8 @@ same machine. Results depend on filesystem and system load. Unit tests verify
 that repeated pre-tool events skip discovery and unchanged events preserve state,
 without machine-specific timing thresholds.
 
-A local macOS comparison with 20,000 small Python files alternated the old and
-new hooks over five samples after a warm-up. Repeated pre-tool events measured
-2.074 seconds before and 0.228 seconds after the fast path. Post-tool events
-measured 1.718 and 1.715 seconds, respectively: broad edit
-detection still requires a scan. These measurements demonstrate the removed
-pre-tool work, not a prediction for other repositories or machines.
+Known read-only tools skip discovery and state creation. Earlier benchmark
+results that included file discovery no longer describe these events.
 
 ## Maintain comparison safety
 
@@ -273,7 +271,7 @@ The native matrix runs each of these cases on Linux and macOS:
 | Claude user plugin | Full-file | Checking skill |
 | Claude project plugin | New findings | Procedural skill |
 
-Each case requires successful Pre, Post, and Stop calls in order for both writes,
+The fixture opts into `mode = "blocking"`. Each case requires successful Pre, Post, and Stop calls in order for both writes,
 one blocking Stop, and four requests to the local model fixture. The fixture first writes bad prose, then
 attempts one correction. A second case deliberately leaves the findings intact.
 Plugin cases also change the disposable package version and skill text, update
@@ -316,23 +314,12 @@ and running the native fixtures.
 
 ## Feedback delivery
 
-The unresolved fixtures distinguish three channels:
-
-| Evidence | Codex 0.158.0 headless JSON | Claude Code 2.1.277 headless stream |
-| --- | --- | --- |
-| Post feedback in model requests | Observed | Observed |
-| Blocking Stop feedback in model requests | Observed | Observed |
-| Active-Stop `systemMessage` emitted by hook | Observed | Observed |
-| Final active-Stop message in model requests | Absent | Absent |
-| Final active-Stop message in stdout | Absent | Observed |
-
-The unresolved checks enforce the model and stdout results in this table.
-A delivery change fails the check and requires a review of these claims.
-The final message doesn't trigger another model request. Don't assume that the
-model can summarize it. Interactive UI delivery remains unverified. For a final
-list of unresolved findings, run an explicit `--check FILE` or `--all` audit.
-The one-correction-pass guard remains in place. A clean fixture after correction
-doesn't prove delivery of the unresolved case.
+Post-tool context carries new findings. Advisory Stop messages use
+`systemMessage`, whose visibility depends on the client. In blocking mode,
+the first Stop can request a correction for new errors. If the agent already
+received the details, Stop sends a short reminder. An active retry never
+blocks or repeats the earlier report. Use a manual check to list unresolved
+findings.
 
 ## Concurrency and publication guards
 

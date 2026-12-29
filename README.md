@@ -6,8 +6,12 @@ hooks, an on-demand checking command, and shared writing and review skills.
 
 ## Install
 
-Requires Python 3.11+, Vale 3.23+, and a client with plugin and lifecycle hook
+Requires Python 3.11+, Vale 3.27+, and a client with plugin and lifecycle hook
 support. Supports macOS, Linux, and Windows Subsystem for Linux. On macOS: `brew install python vale`.
+
+For source comments, run `python3 plugins/vale/scripts/setup_grammars.py`
+once from a checkout. See [installation](https://vale.ai.swacktech.com/installation.html#source-grammars)
+for installed packages and offline setup. Hooks never download grammars.
 
 ### Claude
 
@@ -62,14 +66,14 @@ installation guide for that compatibility path.
 - **Direct checks:** run `python3 plugins/vale/scripts/prose_lint.py --check README.md`.
 
 The checker leaves files unchanged. The agent applies requested corrections.
-A project `.vale.ini` overrides the bundled Google rules. The Stop hook requests
-one correction pass. Final warning visibility depends on the client. See the
-[delivery limits](https://vale.ai.swacktech.com/development.html#feedback-delivery). Vale checks an
-automated subset of the Google style guide. It doesn't format Google Docs.
+A project `.vale.ini` replaces the bundled Google rules. Hooks give advice by
+default. They report new warnings and errors on lines edited during the
+session. Each report shows up to five findings and a count. Read-only calls stay silent.
+Only `mode = "blocking"` allows one Stop correction pass per turn for new
+errors. Use `--check FILE --scope changed-files` for a complete file review.
 
-Automatic new-findings feedback is opt-in through project policy or the installer’s
-`--feedback-scope new-findings` option. It retains initial source text locally
-and falls back to full-file feedback when comparison is uncertain. See the
+The optional `new-findings` comparison also retains initial source text locally.
+If comparison fails, hooks still filter by edited line. See the
 [scope and privacy details](https://vale.ai.swacktech.com/behavior.html#initial-document-baselines)
 and the [feature guide](https://vale.ai.swacktech.com/features.html).
 
@@ -108,6 +112,7 @@ Vale. Use one installation method per workspace to avoid duplicate hooks.
 
 ```sh
 python3 -m pip install -r requirements-dev.txt
+python3 plugins/vale/scripts/setup_grammars.py
 python3 scripts/check_catalog_info.py
 python3 scripts/validate_plugin.py
 python3 -m unittest discover -s tests -v

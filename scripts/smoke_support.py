@@ -107,12 +107,10 @@ def assert_lifecycle(trace, requests, unresolved, stdout, *, host="codex"):
     assert stops[-1]['output'].get('decision') != 'block', 'Active Stop must not block again'
     assert len(requests) == 4, 'Fixture expected exactly one correction pass'
     assert 'Google.Latin' in json.dumps(requests[1]), 'Post feedback absent from model context'
-    assert json.dumps(requests[2]).count('Google.Latin') > json.dumps(requests[1]).count('Google.Latin'), 'Stop feedback absent from model context'
+    assert 'New Vale errors remain' in json.dumps(requests[2]), 'Stop feedback absent from model context'
     marker = 'Vale already requested a correction pass'
-    if unresolved:
-        assert marker in stops[-1]['output'].get('systemMessage', ''), 'Unresolved active Stop did not emit its report'
-        assert marker not in json.dumps(requests), 'Active Stop unexpectedly reached model context; refresh the documented delivery contract'
-        assert (marker in stdout) == (host == 'claude'), 'Active Stop stdout delivery changed; refresh the documented delivery contract'
+    assert not stops[-1]['output'], 'Active Stop repeated unchanged feedback'
+    assert marker not in json.dumps(requests) and marker not in stdout, 'Unexpected duplicate report'
     return {'events': events, 'blocking_stops': 1, 'model_requests': len(requests),
             'unresolved': unresolved,
             'active_stop_envelope_emitted': marker in json.dumps(stops[-1]['output']),

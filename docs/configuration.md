@@ -94,7 +94,9 @@ and more detailed syntax settings.
 
 Create `.vale-plugin.toml` at the workspace root to share wrapper settings across
 Claude Code and Codex. Both project and user installations read this file.
-The wrapper doesn't merge per-user policy files.
+For personal defaults, use `$XDG_CONFIG_HOME/vale-plugin/settings.toml` or
+`~/.config/vale-plugin/settings.toml`. Both files use the same keys.
+Keep personal settings outside the plugin cache so updates preserve them.
 
 ```toml
 schema_version = 1
@@ -102,21 +104,34 @@ scope = "changed-files"
 include = []
 exclude = []
 profile = "auto"
+mode = "advisory"
+min_severity = "warning"
+source_comments = true
+max_findings = 5
+vocabulary = []
 ```
 
 These are the defaults. Omit any setting to keep its default. Explicit command
-options take precedence over project settings, which take precedence over
-bundled defaults. Unknown keys, invalid types, and unsupported values produce
+options take precedence over project settings. Project settings override personal
+settings, which override bundled defaults. Vocabulary entries add together. Unknown keys, invalid types, and unsupported values produce
 an incomplete check. The policy file must be a regular file of at most 64 KiB.
 
 | Setting | Effect |
 | --- | --- |
 | `schema_version` | Must be the integer `1`. |
-| `scope` | `changed-files` checks selected files in full. `new-findings` enables conservative comparison. |
+| `mode` | `off` disables hooks. `advisory` gives feedback. `blocking` allows one Stop correction per turn for new errors. |
+| `min_severity` | Hooks show `suggestion`, `warning`, or `error` and higher. Project rules can set a higher threshold. |
+| `source_comments` | Set to `false` to skip source files in hooks. |
+| `max_findings` | Show 1 to 1,000 findings per hook report, plus a count. |
+| `vocabulary` | Add exact, case-sensitive terms to the bundled hook vocabulary. |
+| `scope` | `changed-files` checks selected files in full for manual checks. Hooks always filter by edited line. `new-findings` enables conservative comparison. |
 | `include` | An empty list preserves default selection. A nonempty list replaces it. |
 | `exclude` | Removes matching paths after inclusion. |
 | `profile` | `auto` uses root `.vale.ini` when present, otherwise bundled Google. `google` requires the bundled configuration. `ste-inspired` uses the same Google checks for the optional procedural workflow. |
 
+A root `.vale.ini` takes precedence over a personal profile. It controls Vale
+rules, vocabulary, and format mappings. Hook timing, file selection, severity,
+and display settings still apply. The plugin leaves project rules intact.
 Selecting `google` or `ste-inspired` while a root `.vale.ini` exists produces a conflict. Use
 `auto` to keep the project configuration, or remove that configuration when
 switching to bundled rules. The wrapper never merges the two configurations. The [profile guide](profiles.html) explains skill activation and rollback.
@@ -162,6 +177,20 @@ python3 plugins/vale/scripts/prose_lint.py --doctor --format json
 Doctor reports effective values and an origin of `default`, `project`, or `cli`
 for each setting. It also lists declared format aliases and parser readiness.
 
+## Hook vocabulary
+
+Bundled hooks recognize `CLI`, `API`, `SSH`, `GPU`, `VRAM`, `JSON`, `TOML`,
+`stdin`, `stdout`, `uv`, `zsh`, `tmux`, `PyPI`, `GitHub`, `macOS`, `vLLM`,
+`SGLang`, and `llama.cpp`. Add `vocabulary = ["MyTool"]` to either settings
+file. The plugin never learns terms from a project.
+
+These literal exceptions apply to matches from `Google.WordList`,
+`Google.WordListCase`, `Google.Spelling`, `Vale.Terms`, and `Vale.Spelling`.
+They leave other rules and manual checks intact. In tests with Vale 3.33.2,
+native `Vocab` also suppresses matching substitutions in `Google.WordList`
+and `Google.WordListCase`. Test each additional rule with your own terms.
+For project rules and manual checks, use the native configuration below.
+
 ## Reviewed vocabulary
 
 Use [Vale vocabularies](https://vale.sh/docs/keys/vocab) to maintain reviewed
@@ -169,7 +198,7 @@ terminology. Vocabulary files contain one regular expression per line. Keep
 entries narrow and review changes as policy changes. The plugin doesn't learn
 terms from agent output.
 
-The integration tests verify this recipe with Vale 3.23.0. Start with the project-managed Google
+The integration tests verify this recipe with Vale 3.33.2. Start with the project-managed Google
 package preceding configuration, run `vale sync`, and create these files:
 
 ```text
@@ -208,9 +237,9 @@ vocabulary doesn't imply that Vale runs spelling checks: the recipe explicitly
 sets `Vale.Spelling = YES`. With spelling turned off, rejected terms still use
 `Vale.Avoid`. Reviewed vocabulary doesn't establish factual accuracy.
 
-Project configurations cause new-findings comparison to fall back
-to full-file feedback because their dependencies aren't verified. Vocabulary
-changes therefore can't silently suppress findings. Wrapper policy changes
+With a project configuration, manual comparisons keep all findings because
+the plugin can't verify every vocabulary dependency. Hooks still filter
+findings by edited line. Wrapper policy changes
 also invalidate session comparison. Git comparisons require matching policy
 bytes at the base revision.
 
@@ -248,7 +277,7 @@ bound is separate from the 64 KiB limit for `.vale-plugin.toml`.
 ## Select OpenAPI descriptions
 
 [Vale Views](https://vale.sh/features/views) can extract prose from structured
-data. The verified recipe uses Vale 3.23.0, its built-in `dasel` engine, and
+data. The verified recipe uses Vale 3.33.2, its built-in `dasel` engine, and
 Markdown parsing for description strings. It needs no separate parser service.
 
 Create `.vale/styles/config/views/OpenAPI.yml`:

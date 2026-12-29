@@ -9,12 +9,12 @@ import tarfile
 import urllib.request
 
 CHECKSUMS = {
-    ('Linux', 'x86_64'): ('Linux_64-bit', 'cc35445a45186b8f0b01e11c01359694cf941e72cf6ab0fc44774f0e54c9d5fc'),
-    ('Darwin', 'arm64'): ('macOS_arm64', 'b913574b2c83b541d8bc2d8938e53a58a2fb06bab15135efcc755afb074f4430'),
-    ('Darwin', 'x86_64'): ('macOS_64-bit', '416fdd3ba32e32dc71c87b479cb86757bb6437bcebc7a3e4a095e863b7ce583d'),
+    ('Linux', 'x86_64'): ('Linux_64-bit', 'ef04b950da574cc8eda6bc51293e49efae84026a6a8df7928a7f8ca0333af706'),
+    ('Darwin', 'arm64'): ('macOS_arm64', 'a233d15282f7853ec3ffe6803ba6343e9c1278446e899a755cc4b01fe44b017e'),
+    ('Darwin', 'x86_64'): ('macOS_64-bit', 'a04a27ebb579c58e6d33e283ad56a85bd01d695c2e1d5b8aa0c2b1594505ecb5'),
 }
 name, checksum = CHECKSUMS[(platform.system(), platform.machine())]
-url = f'https://github.com/vale-cli/vale/releases/download/v3.23.0/vale_3.23.0_{name}.tar.gz'
+url = f'https://github.com/vale-cli/vale/releases/download/v3.33.2/vale_3.33.2_{name}.tar.gz'
 with urllib.request.urlopen(url, timeout=30) as response:
     archive = response.read()
 if hashlib.sha256(archive).hexdigest() != checksum:
@@ -25,4 +25,4 @@ with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
     member = next(m for m in tar.getmembers() if m.isfile() and m.name == 'vale')
     (target / 'vale').write_bytes(tar.extractfile(member).read())
 (target / 'vale').chmod(0o755)
-print(f'Installed verified Vale 3.23.0 to {target}')
+print(f'Installed verified Vale 3.33.2 to {target}')
